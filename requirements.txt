@@ -2,3 +2,7 @@ psycopg2-binary
 paho-mqtt
 python-dotenv
 certifi
+pandas
+matplotlib
+notebook
+nbformat

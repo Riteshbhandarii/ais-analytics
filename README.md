@@ -4,12 +4,13 @@ AIS Analytics is a data engineering project for collecting live AIS vessel data 
 
 ## Current Scope
 
-The repository currently contains the ingestion and storage layer of the project:
+The repository currently contains the ingestion and storage layer of the project and the first trajectory-prediction preparation notebook:
 
 - connects to Digitraffic Marine Traffic MQTT over secure websockets
 - subscribes to live vessel location and metadata topics
 - stores vessel metadata in PostgreSQL
 - stores historical AIS position messages in PostgreSQL
+- prepares and evaluates short-horizon vessel trajectory prediction approaches in a notebook
 
 This is the data collection foundation for the later project stages such as map visualization, prediction, and API access.
 
@@ -18,7 +19,66 @@ This is the data collection foundation for the later project stages such as map 
 - `src/ais_analytics/`: Python application code
 - `sql/`: SQL schema files
 - `docs/`: project documentation and architecture files
+- `notebooks/ais_prediction_prep.ipynb`: trajectory prediction preparation and model comparison notebook
 - `requirements.txt`: Python dependencies
+
+## Trajectory Prediction Status
+
+The current prediction work is documented in [notebooks/ais_prediction_prep.ipynb](/Users/riteshbhandari/Documents/Dokumentit%20%E2%80%93%20Ritesh%20-%20MacBook%20Pro/GitHub/ais-analytics/notebooks/ais_prediction_prep.ipynb).
+
+Tested approaches:
+
+- `naive persistence`: predicts that the next vessel position is the current position
+- `constant velocity`: predicts the next vessel position by repeating the most recent observed movement step
+- `linear regression`: lightweight trained baseline on engineered features
+- `xgboost residual correction`: tree-based model that learns a correction on top of the velocity baseline
+
+Feature engineering currently includes:
+
+- recent position and speed deltas
+- second-lag movement features
+- course-change features
+- acceleration-style speed change features
+- short rolling variability features
+- vessel type and navigation status context
+
+## Current Model Choice
+
+`constant velocity` is the selected deployment algorithm for the current project stage.
+
+Why this is the best choice for now:
+
+- it predicts vessel movement forward, which fits the project goal better than `naive persistence`
+- it performed strongly on ordinary next-step vessel movement
+- it is simple, explainable, and cheap to run in near-real-time
+- it is a better fit for a data engineering project than forcing a heavier ML solution without a clear gain
+
+Why `naive persistence` was not selected as the main deployment algorithm:
+
+- it was the safest fallback in some validation views
+- however, it predicts no movement, so it is weaker for actual trajectory visualization
+
+Why `xgboost` was not selected:
+
+- it was tested and was competitive in some comparisons
+- however, it did not provide a clear enough overall advantage to justify replacing the simpler constant velocity approach
+- stronger feature engineering and additional tuning would likely be needed before XGBoost becomes the better choice
+
+## Saved Prediction Artifact
+
+The notebook currently saves the selected prediction algorithm as:
+
+- `models/constant_velocity.pkl`
+
+This artifact is intentionally simple because `constant velocity` is a rule-based prediction algorithm, not a trained ML model with learned weights.
+
+The saved artifact currently stores:
+
+- the model name and type
+- the required input columns
+- the prediction rule used by the ETL or serving layer
+
+The next implementation step is to build ETL and serving code around this artifact so fresh AIS data can be turned into near-real-time predictions and visualized on a map.
 
 ## Data Model
 
@@ -90,5 +150,4 @@ Metadata saved for MMSI ...
 
 - Internet is required for receiving live AIS data from Digitraffic.
 - Internet is not required for writing to the local PostgreSQL database itself.
-
 

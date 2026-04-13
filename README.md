@@ -1,85 +1,178 @@
 # AIS Analytics
 
-AIS Analytics is a data engineering project that ingests live Automatic Identification System (AIS) vessel data from Digitraffic, stores it in PostgreSQL, transforms it through an ETL pipeline, predicts short-horizon vessel movement, and serves the results through a FastAPI API and a live map dashboard.
+AIS Analytics is a data engineering project that collects live Automatic Identification System (AIS) vessel data from Digitraffic, stores it in PostgreSQL, processes it through an ETL pipeline, predicts short-horizon vessel movement, and serves the results through an API and a live dashboard.
 
-The deployed prediction method is `constant_velocity`. It was selected because it is fast, explainable, stable in a live pipeline, and easier to defend for this project than a heavier retraining-based ML setup.
+The final deployed prediction approach is `constant velocity`. It was chosen because it is simple, explainable, stable in a live ETL loop, and appropriate for a course project where reliability and clarity matter more than forcing a heavier ML deployment.
 
-## Final System
+## Project Goal
 
-The current application flow is:
+The goal of the project is to build a working end-to-end AIS data system that can:
+
+- ingest live maritime traffic data from an external source
+- store raw data in a structured database
+- transform recent data into prediction-ready records
+- generate near-real-time vessel trajectory projections
+- expose the results through an API
+- visualize the data on a map dashboard
+
+## Final System Overview
+
+The final application flow is:
 
 1. Digitraffic Marine Traffic MQTT feed publishes live vessel messages.
-2. The ingestor writes raw AIS messages and vessel metadata into PostgreSQL.
-3. The ETL loop extracts recent rows, cleans message gaps, builds motion features, and generates predictions.
+2. The ingestor writes raw AIS position messages and vessel metadata into PostgreSQL.
+3. The ETL loop extracts recent messages, cleans gaps, builds motion features, and runs the prediction algorithm.
 4. Predictions are stored in `ais_predictions`.
-5. FastAPI exposes the latest vessel state and ETL status.
-6. The dashboard visualizes current vessel positions and projected trajectories on a live map.
+5. FastAPI exposes the current vessel state and ETL status.
+6. A browser dashboard visualizes live vessel positions and projected trajectories.
 
-## Course Requirement Coverage
+## Technology Stack
 
-This repository now covers the core project requirements:
+- `Python`: application logic
+- `PostgreSQL`: storage layer
+- `FastAPI`: API and server
+- `Leaflet.js`: map visualization
+- `HTML/CSS/JavaScript`: frontend dashboard
+- `Pandas / NumPy`: ETL and feature processing
+- `Paho MQTT`: live Digitraffic ingestion
+- `XGBoost`: experimental comparison model, not the default deployed algorithm
 
-- `Data ingestion`: live AIS collection from an external public source
-- `Data storage`: PostgreSQL schema for vessels, AIS messages, and predictions
-- `ETL / processing`: repeatable transformation pipeline over recent live data
-- `Prediction`: deployed constant-velocity trajectory prediction and documented XGBoost comparison work
-- `API access`: FastAPI endpoints for vessel data and ETL status
-- `Visualization`: web dashboard showing vessels and predicted movement
-- `Documentation`: README, SQL schema, notebooks, and project documentation under `docs/`
+## Architecture
+
+### Data source
+
+- Source: `Digitraffic Marine Traffic MQTT`
+- Data type: live AIS vessel position and metadata messages
+- Main fields: `MMSI`, timestamps, latitude, longitude, speed, course, heading, navigation status, and vessel metadata
+
+### Ingestion
+
+The ingestor subscribes to live Digitraffic topics and writes raw records into PostgreSQL. Raw data is preserved for traceability instead of being overwritten by processed results.
+
+### Storage
+
+The project stores data in PostgreSQL with separate tables for:
+
+- vessel metadata
+- raw AIS messages
+- generated predictions
+
+### ETL
+
+The ETL pipeline:
+
+- extracts recent AIS rows from PostgreSQL
+- removes unusable or stale records
+- computes movement-related features
+- applies the selected prediction algorithm
+- stores the results back into PostgreSQL
+
+### Serving
+
+The serving layer has two outputs:
+
+- API endpoints for vessel data and ETL status
+- dashboard UI for interactive visualization
 
 ## Repository Structure
 
-- `ais_etl/`: main live application, API, dashboard, ETL pipeline, and prediction logic
-- `sql/`: PostgreSQL schema and migration scripts
-- `notebooks/`: analysis and model-comparison notebooks
-- `src/ais_analytics/`: earlier ingestion-focused package kept as historical project code
-- `docs/`: project documentation and architecture material
-- `requirements.txt`: root dependency entrypoint for the application and notebooks
+- `ais_etl/`: main application package, ETL, API, dashboard, and prediction logic
+- `ais_etl/etl/`: ETL pipeline, config, model registry, trainer
+- `sql/`: PostgreSQL schema and migrations
+- `notebooks/`: exploratory analysis and model comparison notebooks
+- `src/ais_analytics/`: earlier ingestion-focused project code kept as historical reference
+- `docs/`: project documentation and supporting material
+- `requirements.txt`: root dependency entrypoint
 
-## Data Model
+## Database Model
 
 Main database tables:
 
-- `vessels`: vessel metadata keyed by `mmsi`
-- `ais_messages`: raw vessel movement messages with timestamps and navigation data
-- `ais_predictions`: ETL output linked back to the source AIS message by `ais_message_id`
+- `vessels`
+  Stores vessel metadata such as `mmsi`, vessel name, IMO, callsign, and vessel type.
 
-The schema is defined in `sql/schema.sql`, and ETL-specific prediction storage is hardened by the migration in `ais_etl/migrations/001_add_predictions.sql`.
+- `ais_messages`
+  Stores raw AIS messages with timestamp, position, speed over ground, course over ground, heading, navigation status, and source topic.
+
+- `ais_predictions`
+  Stores prediction results linked back to the original AIS message through `ais_message_id`.
+
+Schema files:
+
+- `sql/schema.sql`
+- `ais_etl/migrations/001_add_predictions.sql`
+- `sql/migrations/harden_schema.sql`
 
 ## Prediction Approach
 
-### Deployed model
+### Deployed prediction algorithm
 
-`constant_velocity` is the default active model in the live pipeline.
+The deployed algorithm is `constant velocity`.
 
 Why it was selected:
 
-- it projects vessel motion forward instead of just repeating the latest position
-- it is simple to explain during the presentation
-- it is cheap to run every ETL cycle
-- it avoids the operational complexity of scheduled ML retraining for the final project build
+- it projects vessel motion forward instead of keeping the vessel fixed
+- it is easy to explain in the presentation
+- it is cheap to run continuously
+- it integrates well into a live ETL pipeline
+- it is more practical for this project than introducing a full retraining-heavy ML deployment
 
-### Experimental comparison model
+### Experimental comparison algorithm
 
-`xgboost` remains in the repository as an evaluated comparison approach, not as the default production path.
+`XGBoost` was tested as a comparison approach and remains in the repository for experimentation.
 
-Why it was not chosen as the deployed model:
+Why it was not chosen as the deployed algorithm:
 
-- it did not show a strong enough practical advantage over constant velocity
-- it adds artifact management and retraining complexity
-- it is harder to justify for a live course project where reliability and clarity matter more than model sophistication alone
+- it did not provide a strong enough practical advantage over constant velocity
+- it adds extra complexity around training, artifact handling, and operational stability
+- it is harder to justify for a final course submission when the simpler algorithm already satisfies the project goal
 
-The supporting comparison work is documented in `notebooks/ais_prediction_prep.ipynb`.
+Related notebook:
+
+- `notebooks/ais_prediction_prep.ipynb`
+
+## API Endpoints
+
+- `GET /api/vessels`
+  Returns the latest known vessel state and latest prediction per vessel.
+
+- `GET /api/status`
+  Returns the latest ETL run status.
+
+- `POST /api/run`
+  Triggers one ETL cycle manually.
+
+- `POST /api/train`
+  Starts XGBoost retraining if training is enabled.
+
+- `GET /`
+  Serves the dashboard UI.
+
+## Dashboard
+
+The dashboard shows:
+
+- active vessel count
+- prediction count
+- deployed prediction algorithm
+- ETL status
+- live vessel markers on the map
+- projected trajectory overlays
+- selected vessel details with both practical and technical information
+
+Frontend note:
+
+The dashboard is not built with Streamlit or React. It is a lightweight custom frontend served directly by FastAPI using HTML, CSS, JavaScript, and Leaflet.
 
 ## Environment Requirements
 
-- Python `3.12` or compatible Python `3.x`
+- Python `3.12` or compatible `3.x`
 - PostgreSQL running locally on `localhost:5432`
-- database name `postgres`
-- database user `postgres`
-- internet access for live MQTT ingestion from Digitraffic
+- database `postgres`
+- user `postgres`
+- internet access for live Digitraffic MQTT ingestion
 
-Environment variables are loaded from `.env` when available.
+Environment variables can be loaded from `.env`.
 
 Example:
 
@@ -88,16 +181,10 @@ AIS_DB_PASSWORD=your_database_password
 ETL_ACTIVE_MODEL=constant_velocity
 ETL_ENABLE_TRAINING=0
 ETL_ENABLE_INGESTOR=1
+ETL_INTERVAL_SECONDS=30
 ```
 
 ## Setup
-
-1. Create and activate a virtual environment.
-2. Install dependencies.
-3. Start PostgreSQL.
-4. Apply the schema.
-
-Example setup:
 
 ```bash
 python3 -m venv .venv
@@ -106,9 +193,9 @@ python3 -m pip install -r requirements.txt
 psql -U postgres -d postgres -f sql/schema.sql
 ```
 
-## Run The Live Application
+## Run The Application
 
-From the repository root:
+### Live mode
 
 ```bash
 source .venv/bin/activate
@@ -124,48 +211,53 @@ Open:
 http://127.0.0.1:8000/
 ```
 
-This starts:
+### Preview mode
 
-- the MQTT ingestor
-- the ETL loop
-- the FastAPI server
-- the Leaflet dashboard
-
-## Useful Run Modes
-
-### Live mode
-
-Use the default settings above to ingest fresh AIS data and predict on live traffic.
-
-### Dashboard or API smoke-test mode
-
-If you want to start the server without live ingestion:
+Use this when you want to inspect the dashboard or API without waiting for live MQTT data:
 
 ```bash
 ETL_ENABLE_INGESTOR=0 ETL_ENABLE_TRAINING=0 python3 -m ais_etl
 ```
 
-This is useful when the database already contains AIS rows and you want to test the API or dashboard without waiting for new MQTT traffic.
+## What The ETL Does
 
-## API Endpoints
+At a high level, the ETL loop:
 
-- `GET /api/vessels`: latest vessel position plus prediction per vessel
-- `GET /api/status`: most recent ETL run summary
-- `POST /api/run`: manually trigger one ETL cycle
-- `POST /api/train`: optional XGBoost retraining trigger when training is enabled
-- `GET /`: dashboard UI
+1. reads recent AIS records from PostgreSQL
+2. sorts and groups them per vessel
+3. computes recent movement features such as deltas and motion gaps
+4. predicts the next position
+5. stores results in `ais_predictions`
 
-## What The Dashboard Shows
+## Documentation And FAIR / Governance Notes
 
-- live vessel markers colored by speed
-- predicted route overlays for fresh vessel tracks
-- ETL status metrics
-- deployed model badge
-- selected vessel details including latest AIS values and predicted next position
+The project is based on public maritime traffic data and does not process personal data. Raw source records are preserved for traceability. PostgreSQL schemas and the API structure make the data easier to find, access, and reuse.
 
-## Notes
+Supporting documentation exists under `docs/`, and analysis/model work is documented in the notebooks.
 
-- Raw AIS messages are preserved in the database for traceability.
-- The live presentation build is designed around `constant_velocity`.
-- XGBoost support is kept for comparison work, not as the default demo path.
-- The project does not process personal data; it works with public maritime traffic data.
+## Course Requirement Coverage
+
+Based on the implemented system, this project currently covers the main expected data engineering deliverables:
+
+- `External data source`: yes
+- `Database storage`: yes
+- `ETL pipeline`: yes
+- `Prediction logic`: yes
+- `API`: yes
+- `Frontend / visualization`: yes
+- `Documentation`: yes
+- `Version control workflow`: yes, through GitLab branches and merges
+
+## Remaining Caveats
+
+The project is in good submission shape, but these are the remaining weaker spots:
+
+- there is limited automated test coverage
+- the project documentation under `docs/` still contains older wording that mentions Streamlit, while the final implementation uses FastAPI + Leaflet
+- the dashboard and frontend are intentionally lightweight and kept in a single server file for simplicity, not as a large-scale production frontend architecture
+
+## Short Presentation Summary
+
+If you need a concise explanation:
+
+> AIS Analytics is a live data engineering pipeline that collects maritime AIS data from Digitraffic, stores raw messages in PostgreSQL, processes recent vessel movement through an ETL loop, predicts short-horizon trajectories using a constant-velocity algorithm, and serves the results through a FastAPI API and a Leaflet dashboard.

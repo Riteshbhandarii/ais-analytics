@@ -153,189 +153,945 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AIS Live Dashboard</title>
+<title>AIS Analytics Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #e2e8f0; display: flex; flex-direction: column; height: 100vh; }
-  header { background: #1e293b; padding: 10px 20px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid #334155; }
-  header h1 { font-size: 1.1rem; color: #38bdf8; }
-  .badge { font-size: 0.75rem; background: #0ea5e9; color: #fff; padding: 2px 8px; border-radius: 99px; }
-  .badge.warn { background: #f59e0b; }
-  #status-bar { font-size: 0.75rem; color: #94a3b8; margin-left: auto; }
-  #map { flex: 1; }
-  .controls { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 9999; }
-  .btn { background: #1e293b; border: 1px solid #334155; color: #e2e8f0; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 0.8rem; }
-  .btn:hover { background: #334155; }
-  .btn.primary { background: #0ea5e9; border-color: #0ea5e9; color: #fff; }
-  .info-panel { position: fixed; top: 60px; right: 12px; width: 260px; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; z-index: 9999; font-size: 0.8rem; }
-  .info-panel h3 { color: #38bdf8; margin-bottom: 8px; font-size: 0.9rem; }
-  .info-row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid #1e293b; }
-  .info-row span:last-child { color: #94a3b8; }
+  :root {
+    --ink: #102736;
+    --ink-soft: #4d6472;
+    --sea: #0f536c;
+    --sea-deep: #123246;
+    --foam: #f5f1e8;
+    --mist: #e7eef0;
+    --panel: rgba(255, 252, 246, 0.92);
+    --panel-border: rgba(16, 39, 54, 0.12);
+    --accent: #0b7285;
+    --accent-soft: #d8edf1;
+    --signal: #d97745;
+    --success: #2d8a5b;
+    --warn: #c97b1b;
+    --shadow: 0 24px 60px rgba(15, 38, 52, 0.16);
+    --radius-lg: 24px;
+    --radius-md: 18px;
+    --radius-sm: 12px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; margin: 0; }
+
+  body {
+    font-family: 'IBM Plex Sans', sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(circle at top left, rgba(11, 114, 133, 0.15), transparent 28%),
+      radial-gradient(circle at top right, rgba(217, 119, 69, 0.11), transparent 26%),
+      linear-gradient(180deg, #edf3f4 0%, var(--foam) 52%, #e4ecef 100%);
+  }
+
+  .page-shell {
+    min-height: 100vh;
+    padding: 22px;
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr) 320px;
+    gap: 18px;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-height: 0;
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(18px);
+  }
+
+  .hero-panel {
+    padding: 24px;
+    background:
+      linear-gradient(160deg, rgba(18, 50, 70, 0.96), rgba(11, 114, 133, 0.88)),
+      var(--panel);
+    color: #f7fafb;
+  }
+
+  .eyebrow {
+    font-size: 0.74rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    font-weight: 600;
+    color: rgba(247, 250, 251, 0.72);
+    margin-bottom: 12px;
+  }
+
+  .hero-panel h1 {
+    margin: 0 0 10px;
+    font-size: clamp(1.9rem, 3vw, 2.6rem);
+    line-height: 1.05;
+    max-width: 11ch;
+  }
+
+  .hero-copy {
+    margin: 0;
+    color: rgba(247, 250, 251, 0.82);
+    font-size: 0.98rem;
+    line-height: 1.55;
+  }
+
+  .metric-grid {
+    margin-top: 22px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .metric-card {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: var(--radius-md);
+    padding: 14px 15px;
+    min-height: 104px;
+  }
+
+  .metric-card span,
+  .metric-card small {
+    display: block;
+  }
+
+  .metric-card span {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: rgba(247, 250, 251, 0.68);
+    margin-bottom: 10px;
+  }
+
+  .metric-card strong {
+    display: block;
+    font-size: 1.6rem;
+    line-height: 1.05;
+    margin-bottom: 6px;
+  }
+
+  .metric-card small {
+    color: rgba(247, 250, 251, 0.74);
+    line-height: 1.4;
+    font-size: 0.8rem;
+  }
+
+  .metric-card.emphasis {
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  .button-row {
+    margin-top: 18px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .btn {
+    appearance: none;
+    border: 0;
+    border-radius: 999px;
+    padding: 11px 14px;
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+  }
+
+  .btn:hover { transform: translateY(-1px); }
+  .btn:disabled { opacity: 0.6; cursor: wait; transform: none; }
+  .btn-primary { background: #f7fafb; color: var(--sea-deep); box-shadow: inset 0 0 0 1px rgba(16, 39, 54, 0.1); }
+  .btn-secondary { background: rgba(255, 255, 255, 0.14); color: #f7fafb; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+
+  .section-panel {
+    padding: 20px 22px;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+
+  .section-head h2,
+  .section-head h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  .section-label {
+    font-size: 0.74rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    font-weight: 600;
+  }
+
+  .status-table,
+  .detail-grid {
+    display: grid;
+    gap: 10px;
+  }
+
+  .status-row,
+  .detail-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    border-bottom: 1px solid rgba(16, 39, 54, 0.08);
+    padding-bottom: 10px;
+  }
+
+  .status-row:last-child,
+  .detail-row:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .status-row span,
+  .detail-row span {
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+  }
+
+  .status-row strong,
+  .detail-row strong {
+    text-align: right;
+    font-weight: 600;
+    font-size: 0.92rem;
+  }
+
+  .legend {
+    display: grid;
+    gap: 12px;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.9rem;
+    color: var(--ink-soft);
+  }
+
+  .swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px rgba(16, 39, 54, 0.15);
+  }
+
+  .track-demo {
+    width: 28px;
+    height: 0;
+    border-top: 3px dashed var(--signal);
+  }
+
+  .map-panel {
+    display: grid;
+    grid-template-rows: auto minmax(480px, 1fr) auto;
+    min-height: calc(100vh - 44px);
+    overflow: hidden;
+  }
+
+  .map-toolbar,
+  .map-footer {
+    padding: 18px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .map-toolbar {
+    border-bottom: 1px solid rgba(16, 39, 54, 0.08);
+  }
+
+  .map-toolbar h2 {
+    margin: 4px 0 0;
+    font-size: 1.35rem;
+  }
+
+  .map-subtitle {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.92rem;
+  }
+
+  .capsule-group {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  .capsule {
+    padding: 8px 12px;
+    border-radius: 999px;
+    background: rgba(11, 114, 133, 0.09);
+    color: var(--sea-deep);
+    font-size: 0.83rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .capsule.subtle {
+    background: rgba(16, 39, 54, 0.06);
+    color: var(--ink-soft);
+  }
+
+  #map {
+    min-height: 480px;
+    width: 100%;
+  }
+
+  .map-footer {
+    border-top: 1px solid rgba(16, 39, 54, 0.08);
+    font-size: 0.86rem;
+    color: var(--ink-soft);
+  }
+
+  #status-bar {
+    font-family: 'IBM Plex Mono', monospace;
+    color: var(--sea-deep);
+    font-size: 0.79rem;
+  }
+
+  .detail-panel h3 {
+    margin: 0;
+    font-size: 1.35rem;
+  }
+
+  .detail-subtitle {
+    margin-top: 6px;
+    color: var(--ink-soft);
+    font-size: 0.92rem;
+  }
+
+  .detail-content {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .detail-empty {
+    color: var(--ink-soft);
+    line-height: 1.6;
+    font-size: 0.96rem;
+  }
+
+  .route-note {
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    background: linear-gradient(135deg, rgba(216, 237, 241, 0.9), rgba(255, 252, 246, 0.95));
+    border: 1px solid rgba(11, 114, 133, 0.12);
+    color: var(--sea-deep);
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+
+  .pipeline-strip {
+    display: grid;
+    gap: 10px;
+  }
+
+  .pipeline-step {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+
+  .step-index {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    background: rgba(11, 114, 133, 0.1);
+    color: var(--sea-deep);
+    font-size: 0.86rem;
+    font-weight: 700;
+  }
+
+  .pipeline-step strong {
+    display: block;
+    margin-bottom: 3px;
+    font-size: 0.92rem;
+  }
+
+  .pipeline-step p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.88rem;
+    line-height: 1.45;
+  }
+
+  .leaflet-popup-content-wrapper,
+  .leaflet-popup-tip {
+    background: rgba(255, 252, 246, 0.95);
+    color: var(--ink);
+  }
+
+  .leaflet-control-zoom a {
+    color: var(--sea-deep);
+  }
+
+  .hidden { display: none; }
+
+  @media (max-width: 1280px) {
+    .page-shell {
+      grid-template-columns: 300px minmax(0, 1fr);
+    }
+
+    .detail-column {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .map-panel {
+      min-height: 760px;
+    }
+  }
+
+  @media (max-width: 920px) {
+    .page-shell {
+      grid-template-columns: 1fr;
+      padding: 14px;
+    }
+
+    .detail-column {
+      grid-template-columns: 1fr;
+    }
+
+    .map-panel {
+      min-height: 72vh;
+      grid-template-rows: auto minmax(420px, 1fr) auto;
+    }
+
+    .map-toolbar,
+    .map-footer {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .capsule-group {
+      justify-content: flex-start;
+    }
+
+    .button-row,
+    .metric-grid {
+      grid-template-columns: 1fr;
+    }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>⚓ AIS Live Dashboard</h1>
-  <span class="badge" id="vessel-count">— vessels</span>
-  <span class="badge warn" id="model-badge">model: —</span>
-  <span id="status-bar">Last update: —</span>
-</header>
+<div class="page-shell">
+  <aside class="stack">
+    <section class="panel hero-panel">
+      <div class="eyebrow">AIS Analytics</div>
+      <h1>Live Vessel Tracking And Forecasting</h1>
+      <p class="hero-copy">Digitraffic live feed flows into PostgreSQL, the ETL pipeline generates the latest motion features, and the dashboard overlays constant-velocity predictions for active vessels.</p>
+      <div class="metric-grid">
+        <div class="metric-card emphasis">
+          <span>Active vessels</span>
+          <strong id="vessel-count">0</strong>
+          <small id="freshness-chip">Waiting for the first live refresh.</small>
+        </div>
+        <div class="metric-card">
+          <span>Predicted tracks</span>
+          <strong id="prediction-count">0</strong>
+          <small id="prediction-note">Fresh forecast overlays on the map.</small>
+        </div>
+        <div class="metric-card">
+          <span>Active model</span>
+          <strong id="model-badge">constant_velocity</strong>
+          <small id="model-note">Default deployment model.</small>
+        </div>
+        <div class="metric-card">
+          <span>Last ETL run</span>
+          <strong id="etl-summary">No run yet</strong>
+          <small id="etl-duration">Scheduled or manual execution status.</small>
+        </div>
+      </div>
+      <div class="button-row">
+        <button class="btn btn-primary" id="etl-button" onclick="runEtl()">Run ETL</button>
+        <button class="btn btn-secondary" id="train-button" onclick="triggerTrain()">Retrain</button>
+        <button class="btn btn-secondary" id="refresh-button" onclick="refresh()">Refresh</button>
+      </div>
+    </section>
 
-<div id="map"></div>
+    <section class="panel section-panel">
+      <div class="section-head">
+        <div>
+          <div class="section-label">Pipeline status</div>
+          <h2>Operational checks</h2>
+        </div>
+      </div>
+      <div class="status-table">
+        <div class="status-row"><span>System state</span><strong id="pipeline-state">Waiting for status</strong></div>
+        <div class="status-row"><span>Rows extracted</span><strong id="status-extracted">-</strong></div>
+        <div class="status-row"><span>Rows cleaned</span><strong id="status-cleaned">-</strong></div>
+        <div class="status-row"><span>Predictions written</span><strong id="status-predicted">-</strong></div>
+        <div class="status-row"><span>Elapsed time</span><strong id="status-elapsed">-</strong></div>
+      </div>
+    </section>
 
-<div class="info-panel" id="info-panel" style="display:none">
-  <h3 id="info-name">Vessel</h3>
-  <div class="info-row"><span>MMSI</span><span id="info-mmsi">—</span></div>
-  <div class="info-row"><span>Type</span><span id="info-type">—</span></div>
-  <div class="info-row"><span>Speed</span><span id="info-sog">—</span></div>
-  <div class="info-row"><span>Heading</span><span id="info-heading">—</span></div>
-  <div class="info-row"><span>Nav status</span><span id="info-nav">—</span></div>
-  <div class="info-row"><span>Time</span><span id="info-time">—</span></div>
-  <div class="info-row"><span>Pred Δlat</span><span id="info-dlat">—</span></div>
-  <div class="info-row"><span>Pred Δlon</span><span id="info-dlon">—</span></div>
-</div>
+    <section class="panel section-panel">
+      <div class="section-head">
+        <div>
+          <div class="section-label">Map legend</div>
+          <h2>Reading the display</h2>
+        </div>
+      </div>
+      <div class="legend">
+        <div class="legend-item"><span class="swatch" style="background:#94a3b8"></span> Idle or near-stationary vessel</div>
+        <div class="legend-item"><span class="swatch" style="background:#2f855a"></span> Moderate speed over ground</div>
+        <div class="legend-item"><span class="swatch" style="background:#d97745"></span> Fast vessel movement</div>
+        <div class="legend-item"><span class="track-demo"></span> Predicted trajectory projection</div>
+      </div>
+    </section>
+  </aside>
 
-<div class="controls">
-  <button class="btn primary" onclick="runEtl()">▶ Run ETL</button>
-  <button class="btn" onclick="triggerTrain()">🔁 Retrain</button>
-  <button class="btn" onclick="refresh()">↻ Refresh</button>
+  <main class="stack">
+    <section class="panel map-panel">
+      <div class="map-toolbar">
+        <div>
+          <div class="section-label">Operational view</div>
+          <h2>Finland maritime traffic overview</h2>
+          <p class="map-subtitle">Markers show the latest AIS position. Dashed routes extend the current prediction horizon when consecutive messages stay fresh.</p>
+        </div>
+        <div class="capsule-group">
+          <span class="capsule" id="last-update">Map refresh pending</span>
+          <span class="capsule subtle" id="selection-state">No vessel selected</span>
+        </div>
+      </div>
+      <div id="map"></div>
+      <div class="map-footer">
+        <span>Live source: Digitraffic Marine Traffic MQTT. Storage and ETL run on local PostgreSQL.</span>
+        <span id="status-bar">No ETL run yet.</span>
+      </div>
+    </section>
+  </main>
+
+  <aside class="stack detail-column">
+    <section class="panel section-panel detail-panel">
+      <div class="section-head">
+        <div>
+          <div class="section-label">Selected vessel</div>
+          <h3>Current record</h3>
+        </div>
+      </div>
+      <div id="detail-empty" class="detail-empty">Select a vessel marker to inspect the latest AIS record, metadata, and forecasted next position.</div>
+      <div id="detail-content" class="detail-content hidden">
+        <div>
+          <h3 id="info-name">Unknown vessel</h3>
+          <div class="detail-subtitle" id="info-subtitle">MMSI pending</div>
+        </div>
+        <div class="detail-grid">
+          <div class="detail-row"><span>Vessel type</span><strong id="info-type">-</strong></div>
+          <div class="detail-row"><span>Last AIS time</span><strong id="info-time">-</strong></div>
+          <div class="detail-row"><span>Latitude</span><strong id="info-lat">-</strong></div>
+          <div class="detail-row"><span>Longitude</span><strong id="info-lon">-</strong></div>
+          <div class="detail-row"><span>Speed over ground</span><strong id="info-sog">-</strong></div>
+          <div class="detail-row"><span>Course / heading</span><strong id="info-heading">-</strong></div>
+          <div class="detail-row"><span>Navigation status</span><strong id="info-nav">-</strong></div>
+          <div class="detail-row"><span>Message gap</span><strong id="info-gap">-</strong></div>
+          <div class="detail-row"><span>Predicted latitude</span><strong id="info-pred-lat">-</strong></div>
+          <div class="detail-row"><span>Predicted longitude</span><strong id="info-pred-lon">-</strong></div>
+          <div class="detail-row"><span>Prediction delta</span><strong id="info-delta">-</strong></div>
+          <div class="detail-row"><span>Model</span><strong id="info-model">-</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel section-panel">
+      <div class="section-head">
+        <div>
+          <div class="section-label">Prediction method</div>
+          <h3>Deployment rationale</h3>
+        </div>
+      </div>
+      <div class="route-note">
+        Constant velocity is the deployed model because it is fast to explain, stable in a live ETL loop, and good enough for short-horizon vessel movement projection without the extra operational overhead of continuous ML retraining.
+      </div>
+      <div class="pipeline-strip" style="margin-top:16px">
+        <div class="pipeline-step">
+          <div class="step-index">1</div>
+          <div>
+            <strong>Ingest</strong>
+            <p>Live MQTT messages are written to PostgreSQL with raw timestamps and vessel metadata preserved.</p>
+          </div>
+        </div>
+        <div class="pipeline-step">
+          <div class="step-index">2</div>
+          <div>
+            <strong>Transform</strong>
+            <p>The ETL pipeline cleans message gaps and derives the most recent movement features for each vessel.</p>
+          </div>
+        </div>
+        <div class="pipeline-step">
+          <div class="step-index">3</div>
+          <div>
+            <strong>Predict</strong>
+            <p>The dashboard projects the next position forward and renders the result as a dashed route extension.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </aside>
 </div>
 
 <script>
-const map = L.map('map').setView([60, 22], 7);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-  attribution: '©OpenStreetMap ©CartoDB', maxZoom: 18
+const NAV_STATUS_LABELS = {
+  0: 'Under way',
+  1: 'At anchor',
+  2: 'Not under command',
+  3: 'Restricted manoeuvrability',
+  4: 'Constrained by draught',
+  5: 'Moored',
+  6: 'Aground',
+  7: 'Fishing',
+  8: 'Under sail',
+  15: 'Undefined'
+};
+
+const map = L.map('map', { zoomControl: false, preferCanvas: true }).setView([60.3, 22.6], 7);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; OpenStreetMap &copy; CARTO',
+  maxZoom: 18
 }).addTo(map);
 
-const markers  = {};
-const arrows   = {};
-let   vesselCount = 0;
+const markers = {};
+const arrows = {};
+const animationFrames = {};
+let selectedMmsi = null;
+let hasFitBounds = false;
 
 function speedColor(sog) {
-  if (!sog || sog < 1) return '#64748b';
-  if (sog < 8)  return '#2e86ab';
-  if (sog < 15) return '#2ecc71';
-  return '#f1c40f';
+  if (sog == null || sog < 1) return '#94a3b8';
+  if (sog < 8) return '#0b7285';
+  if (sog < 15) return '#2f855a';
+  return '#d97745';
+}
+
+function parseUtc(value) {
+  if (!value) return null;
+  const normalized = value.includes('T') ? value : value.replace(' ', 'T');
+  const parsed = new Date(normalized);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function formatNumber(value, digits = 1, suffix = '') {
+  if (value == null || Number.isNaN(Number(value))) return '-';
+  return `${Number(value).toFixed(digits)}${suffix}`;
+}
+
+function formatTime(value) {
+  const parsed = parseUtc(value);
+  if (!parsed) return '-';
+  return parsed.toLocaleString([], {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+    timeZone: 'UTC'
+  }) + ' UTC';
+}
+
+function describeFreshness(vessels) {
+  const times = vessels
+    .map((v) => parseUtc(v.ais_time))
+    .filter(Boolean)
+    .sort((a, b) => b.getTime() - a.getTime());
+
+  if (!times.length) {
+    return { label: 'No live AIS rows loaded yet.', selection: 'No vessel selected' };
+  }
+
+  const newest = times[0];
+  const ageSeconds = Math.max(0, Math.round((Date.now() - newest.getTime()) / 1000));
+  const freshness = ageSeconds < 90
+    ? `Feed freshness ${ageSeconds}s`
+    : ageSeconds < 300
+      ? `Feed freshness ${Math.round(ageSeconds / 60)} min`
+      : `Feed freshness ${Math.round(ageSeconds / 60)} min (stale)`;
+
+  return {
+    label: freshness,
+    selection: `Latest AIS ${newest.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+  };
 }
 
 function makeIcon(sog, heading) {
-  const col = speedColor(sog);
-  const rot = (heading && heading >= 0 && heading <= 360) ? heading : 0;
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 64 64'>
-    <g transform='rotate(${rot},32,32)'>
-      <path d='M32 4 L44 22 L44 44 L32 60 L20 44 L20 22 Z' fill='${col}' stroke='#0f172a' stroke-width='3'/>
-      <path d='M32 14 L38 24 L32 22 L26 24 Z' fill='#fff' opacity='0.9'/>
-    </g>
-  </svg>`;
+  const color = speedColor(sog);
+  const rotation = heading != null && heading >= 0 && heading <= 360 ? heading : 0;
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="34" height="40" viewBox="0 0 34 40">
+      <g transform="translate(17,20) rotate(${rotation}) translate(-17,-20)">
+        <ellipse cx="17" cy="31.4" rx="8.8" ry="4.2" fill="rgba(16,39,54,0.18)" />
+        <path d="M17 3 L26 19.5 L21.2 30.5 L17 36 L12.8 30.5 L8 19.5 Z" fill="${color}" stroke="#123246" stroke-width="2.4" />
+        <path d="M17 9.4 L20.2 16.1 L17 14.3 L13.8 16.1 Z" fill="#f8fafc" />
+      </g>
+    </svg>
+  `;
   return L.divIcon({
-    html: svg, className: '', iconSize: [32, 32], iconAnchor: [16, 32]
+    html: svg,
+    className: '',
+    iconSize: [34, 40],
+    iconAnchor: [17, 32]
   });
 }
 
-function showInfo(v) {
-  document.getElementById('info-panel').style.display = '';
-  document.getElementById('info-name').textContent = v.vessel_name || 'Unknown';
-  document.getElementById('info-mmsi').textContent = v.mmsi;
-  document.getElementById('info-type').textContent = v.vessel_type || '—';
-  document.getElementById('info-sog').textContent  = v.sog != null ? v.sog.toFixed(1)+' kn' : '—';
-  document.getElementById('info-heading').textContent = v.heading != null ? v.heading+'°' : '—';
-  document.getElementById('info-nav').textContent  = v.nav_status != null ? v.nav_status : '—';
-  document.getElementById('info-time').textContent = v.ais_time ? v.ais_time.slice(0,19)+' UTC' : '—';
-  const dlat = v.pred_next_latitude  != null ? (v.pred_next_latitude  - v.latitude).toFixed(5)  : '—';
-  const dlon = v.pred_next_longitude != null ? (v.pred_next_longitude - v.longitude).toFixed(5) : '—';
-  document.getElementById('info-dlat').textContent = dlat;
-  document.getElementById('info-dlon').textContent = dlon;
+function navStatusLabel(value) {
+  if (value == null) return '-';
+  return NAV_STATUS_LABELS[value] ? `${NAV_STATUS_LABELS[value]} (${value})` : String(value);
+}
+
+function updateStatus(status) {
+  const state = status.error ? `Error: ${status.error}` : (status.status || 'No run yet');
+  document.getElementById('pipeline-state').textContent = state;
+  document.getElementById('status-extracted').textContent = status.extracted ?? '-';
+  document.getElementById('status-cleaned').textContent = status.cleaned ?? '-';
+  document.getElementById('status-predicted').textContent = status.predicted ?? '-';
+  document.getElementById('status-elapsed').textContent =
+    status.elapsed_sec != null ? `${Number(status.elapsed_sec).toFixed(2)} s` : '-';
+  document.getElementById('etl-summary').textContent =
+    status.predicted != null ? `${status.predicted} rows` : state;
+  document.getElementById('etl-duration').textContent =
+    status.elapsed_sec != null ? `Completed in ${Number(status.elapsed_sec).toFixed(2)} seconds.` : 'Scheduled or manual execution status.';
+}
+
+function showInfo(vessel) {
+  selectedMmsi = String(vessel.mmsi);
+  document.getElementById('detail-empty').classList.add('hidden');
+  document.getElementById('detail-content').classList.remove('hidden');
+
+  const dLat = vessel.pred_next_latitude != null && vessel.latitude != null
+    ? Number(vessel.pred_next_latitude) - Number(vessel.latitude)
+    : null;
+  const dLon = vessel.pred_next_longitude != null && vessel.longitude != null
+    ? Number(vessel.pred_next_longitude) - Number(vessel.longitude)
+    : null;
+
+  document.getElementById('selection-state').textContent = vessel.vessel_name || `MMSI ${vessel.mmsi}`;
+  document.getElementById('info-name').textContent = vessel.vessel_name || 'Unnamed vessel';
+  document.getElementById('info-subtitle').textContent = `MMSI ${vessel.mmsi}`;
+  document.getElementById('info-type').textContent = vessel.vessel_type || '-';
+  document.getElementById('info-time').textContent = formatTime(vessel.ais_time);
+  document.getElementById('info-lat').textContent = formatNumber(vessel.latitude, 5);
+  document.getElementById('info-lon').textContent = formatNumber(vessel.longitude, 5);
+  document.getElementById('info-sog').textContent = formatNumber(vessel.sog, 1, ' kn');
+  document.getElementById('info-heading').textContent =
+    `${formatNumber(vessel.cog, 1, ' deg')} / ${vessel.heading != null ? vessel.heading + ' deg' : '-'}`;
+  document.getElementById('info-nav').textContent = navStatusLabel(vessel.nav_status);
+  document.getElementById('info-gap').textContent = vessel.delta_time_sec != null ? `${Math.round(vessel.delta_time_sec)} s` : '-';
+  document.getElementById('info-pred-lat').textContent = formatNumber(vessel.pred_next_latitude, 5);
+  document.getElementById('info-pred-lon').textContent = formatNumber(vessel.pred_next_longitude, 5);
+  document.getElementById('info-delta').textContent =
+    dLat == null || dLon == null ? '-' : `${dLat.toFixed(5)}, ${dLon.toFixed(5)}`;
+  document.getElementById('info-model').textContent = vessel.model_name || '-';
+}
+
+function clearSelectionIfMissing(vessels) {
+  if (!selectedMmsi) return;
+  const selected = vessels.find((v) => String(v.mmsi) === selectedMmsi);
+  if (!selected) {
+    selectedMmsi = null;
+    document.getElementById('selection-state').textContent = 'No vessel selected';
+    document.getElementById('detail-empty').classList.remove('hidden');
+    document.getElementById('detail-content').classList.add('hidden');
+    return;
+  }
+  showInfo(selected);
+}
+
+function updateSummary(vessels) {
+  const predictionCount = vessels.filter(
+    (v) => v.pred_next_latitude != null && v.pred_next_longitude != null
+  ).length;
+  const freshness = describeFreshness(vessels);
+
+  document.getElementById('vessel-count').textContent = String(vessels.length);
+  document.getElementById('prediction-count').textContent = String(predictionCount);
+  document.getElementById('prediction-note').textContent = predictionCount
+    ? 'Forecasts available for active vessels.'
+    : 'Prediction rows will appear after ETL writes.';
+  document.getElementById('freshness-chip').textContent = freshness.label;
+  document.getElementById('last-update').textContent = `Dashboard refresh ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+
+  if (!selectedMmsi) {
+    document.getElementById('selection-state').textContent = freshness.selection;
+  }
+
+  if (vessels.length > 0 && vessels[0].model_name) {
+    document.getElementById('model-badge').textContent = vessels[0].model_name;
+  }
+}
+
+async function refreshStatus() {
+  const response = await fetch('/api/status');
+  const status = await response.json();
+  updateStatus(status);
+}
+
+function markerPopup(vessel) {
+  return `<strong>${vessel.vessel_name || 'Unnamed vessel'}</strong><br>MMSI ${vessel.mmsi}<br>Model ${vessel.model_name || '-'}<br>SOG ${formatNumber(vessel.sog, 1, ' kn')}`;
 }
 
 async function refresh() {
-  const resp = await fetch('/api/vessels');
-  const data = await resp.json();
-  const vessels = data.vessels || [];
+  const refreshButton = document.getElementById('refresh-button');
+  refreshButton.disabled = true;
+  try {
+    const [vesselResponse, statusResponse] = await Promise.all([
+      fetch('/api/vessels'),
+      fetch('/api/status')
+    ]);
 
-  vesselCount = vessels.length;
-  document.getElementById('vessel-count').textContent = vesselCount + ' vessels';
-  document.getElementById('status-bar').textContent = 'Last update: ' + new Date().toLocaleTimeString();
+    const vesselPayload = await vesselResponse.json();
+    const statusPayload = await statusResponse.json();
+    const vessels = vesselPayload.vessels || [];
+    const seen = new Set();
+    const bounds = [];
 
-  if (vessels.length > 0 && vessels[0].model_name) {
-    document.getElementById('model-badge').textContent = 'model: ' + vessels[0].model_name;
-  }
+    updateSummary(vessels);
+    updateStatus(statusPayload);
+    document.getElementById('status-bar').textContent = 'Dashboard synced with API endpoints.';
 
-  const seen = new Set();
+    for (const vessel of vessels) {
+      const key = String(vessel.mmsi);
+      seen.add(key);
 
-  for (const v of vessels) {
-    const key = String(v.mmsi);
-    seen.add(key);
-    const lat = parseFloat(v.latitude);
-    const lon = parseFloat(v.longitude);
-    if (isNaN(lat) || isNaN(lon)) continue;
+      const lat = Number(vessel.latitude);
+      const lon = Number(vessel.longitude);
+      if (Number.isNaN(lat) || Number.isNaN(lon)) continue;
+      bounds.push([lat, lon]);
 
-    // Marker
-    const targetLat = v.pred_next_latitude != null ? v.pred_next_latitude : lat;
-    const targetLon = v.pred_next_longitude != null ? v.pred_next_longitude : lon;
+      const targetLat = vessel.pred_next_latitude != null ? Number(vessel.pred_next_latitude) : lat;
+      const targetLon = vessel.pred_next_longitude != null ? Number(vessel.pred_next_longitude) : lon;
 
-    if (!markers[key]) {
-      markers[key] = L.marker([lat, lon], { icon: makeIcon(v.sog, v.heading) })
-        .addTo(map)
-        .on('click', () => showInfo(v));
-    } else {
-      markers[key].setLatLng([lat, lon]);
-      markers[key].setIcon(makeIcon(v.sog, v.heading));
-      markers[key].off('click').on('click', () => showInfo(v));
-    }
-    animateMarker(markers[key], lat, lon, targetLat, targetLon, 30_000);
+      if (!markers[key]) {
+        markers[key] = L.marker([lat, lon], { icon: makeIcon(vessel.sog, vessel.heading) }).addTo(map);
+      } else {
+        markers[key].setLatLng([lat, lon]);
+        markers[key].setIcon(makeIcon(vessel.sog, vessel.heading));
+      }
 
-    // Prediction arrow
-    const HORIZON_STEPS = 30;
-    const MAX_GAP_SEC = 60;
-    if (
-      v.pred_next_latitude != null && v.pred_next_longitude != null &&
-      (v.delta_time_sec == null || v.delta_time_sec <= MAX_GAP_SEC)
-    ) {
-      const dLat = v.pred_next_latitude - v.latitude;
-      const dLon = v.pred_next_longitude - v.longitude;
-      const pLat = lat + dLat * HORIZON_STEPS;
-      const pLon = lon + dLon * HORIZON_STEPS;
-      if (!isNaN(pLat) && !isNaN(pLon)) {
-        if (arrows[key]) map.removeLayer(arrows[key]);
-        arrows[key] = L.polyline([[lat, lon], [pLat, pLon]], {
-          color: '#f97316', weight: 3, opacity: 0.9,
-          dashArray: '4 4'
-        }).addTo(map);
+      markers[key]
+        .bindPopup(markerPopup(vessel))
+        .off('click')
+        .on('click', () => showInfo(vessel));
+
+      animateMarker(markers[key], lat, lon, targetLat, targetLon, 30000);
+
+      const horizonSteps = 30;
+      const maxGapSeconds = 60;
+      if (
+        vessel.pred_next_latitude != null &&
+        vessel.pred_next_longitude != null &&
+        (vessel.delta_time_sec == null || vessel.delta_time_sec <= maxGapSeconds)
+      ) {
+        const dLat = Number(vessel.pred_next_latitude) - Number(vessel.latitude);
+        const dLon = Number(vessel.pred_next_longitude) - Number(vessel.longitude);
+        const projectedLat = lat + dLat * horizonSteps;
+        const projectedLon = lon + dLon * horizonSteps;
+
+        if (!Number.isNaN(projectedLat) && !Number.isNaN(projectedLon)) {
+          if (arrows[key]) map.removeLayer(arrows[key]);
+          arrows[key] = L.polyline([[lat, lon], [projectedLat, projectedLon]], {
+            color: '#d97745',
+            weight: 3,
+            opacity: 0.92,
+            dashArray: '7 6'
+          }).addTo(map);
+        }
+      } else if (arrows[key]) {
+        map.removeLayer(arrows[key]);
+        delete arrows[key];
       }
     }
-  }
 
-  // Remove stale markers
-  for (const key of Object.keys(markers)) {
-    if (!seen.has(key)) {
-      map.removeLayer(markers[key]); delete markers[key];
-      if (arrows[key]) { map.removeLayer(arrows[key]); delete arrows[key]; }
+    for (const key of Object.keys(markers)) {
+      if (!seen.has(key)) {
+        map.removeLayer(markers[key]);
+        delete markers[key];
+        if (arrows[key]) {
+          map.removeLayer(arrows[key]);
+          delete arrows[key];
+        }
+      }
     }
+
+    clearSelectionIfMissing(vessels);
+
+    if (!hasFitBounds && bounds.length > 3) {
+      map.fitBounds(bounds, { padding: [28, 28] });
+      hasFitBounds = true;
+    }
+  } catch (error) {
+    document.getElementById('status-bar').textContent = `Dashboard refresh failed: ${error}`;
+  } finally {
+    refreshButton.disabled = false;
   }
 }
 
 async function runEtl() {
-  document.getElementById('status-bar').textContent = 'Running ETL…';
+  const button = document.getElementById('etl-button');
+  button.disabled = true;
+  document.getElementById('status-bar').textContent = 'Running ETL cycle...';
   try {
-    const r = await fetch('/api/run', { method: 'POST' });
-    const d = await r.json();
+    const response = await fetch('/api/run', { method: 'POST' });
+    const data = await response.json();
+    updateStatus(data);
     document.getElementById('status-bar').textContent =
-      `ETL done: ${d.predicted} preds in ${d.elapsed_sec}s`;
+      data.predicted != null
+        ? `ETL completed: ${data.predicted} predictions written in ${Number(data.elapsed_sec || 0).toFixed(2)} s.`
+        : (data.status || 'ETL request finished.');
     await refresh();
-  } catch(e) {
-    document.getElementById('status-bar').textContent = 'ETL error: ' + e;
+  } catch (error) {
+    document.getElementById('status-bar').textContent = `ETL error: ${error}`;
+  } finally {
+    button.disabled = false;
   }
 }
 
 async function triggerTrain() {
-  const response = await fetch('/api/train', { method: 'POST' });
-  const data = await response.json();
-  document.getElementById('status-bar').textContent = data.status || 'Training request finished';
+  const button = document.getElementById('train-button');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/train', { method: 'POST' });
+    const data = await response.json();
+    document.getElementById('status-bar').textContent = data.status || 'Training request finished.';
+  } catch (error) {
+    document.getElementById('status-bar').textContent = `Training error: ${error}`;
+  } finally {
+    button.disabled = false;
+  }
 }
-
-const animationFrames = {};
 
 function animateMarker(marker, fromLat, fromLon, toLat, toLon, duration) {
   const key = marker._leaflet_id;
@@ -345,19 +1101,18 @@ function animateMarker(marker, fromLat, fromLon, toLat, toLon, duration) {
 
   function step(now) {
     const t = Math.min((now - start) / duration, 1);
-    const easedT = t < 0.5 ? 2*t*t : -1+(4-2*t)*t; // ease in-out
-    const curLat = fromLat + (toLat - fromLat) * easedT;
-    const curLon = fromLon + (toLon - fromLon) * easedT;
-    marker.setLatLng([curLat, curLon]);
+    const eased = t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
+    const currentLat = fromLat + (toLat - fromLat) * eased;
+    const currentLon = fromLon + (toLon - fromLon) * eased;
+    marker.setLatLng([currentLat, currentLon]);
     if (t < 1) animationFrames[key] = requestAnimationFrame(step);
   }
 
   animationFrames[key] = requestAnimationFrame(step);
 }
 
-// Auto-refresh every 30s
 refresh();
-setInterval(refresh, 30_000);
+setInterval(refresh, 30000);
 </script>
 </body>
 </html>"""

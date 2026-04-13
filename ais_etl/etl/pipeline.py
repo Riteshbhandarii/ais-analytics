@@ -21,6 +21,7 @@ from .model import ModelRegistry
 logger = logging.getLogger(__name__)
 
 MAX_GAP_SECONDS = ETL_CONFIG["max_gap_seconds"]
+MAX_ABS_TARGET_DELTA_DEGREES = ETL_CONFIG["max_abs_target_delta_degrees"]
 
 CORE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS vessels (
@@ -214,23 +215,36 @@ def predict(df: pd.DataFrame, registry: ModelRegistry) -> pd.DataFrame:
     df["pred_next_latitude"] = np.nan
     df["pred_next_longitude"] = np.nan
 
-    mask = df["delta_latitude"].notna() & df["delta_longitude"].notna()
+    observed_motion_mask = (
+        df["delta_latitude"].notna()
+        & df["delta_longitude"].notna()
+        & df["delta_latitude"].abs().le(MAX_ABS_TARGET_DELTA_DEGREES)
+        & df["delta_longitude"].abs().le(MAX_ABS_TARGET_DELTA_DEGREES)
+    )
 
     model = registry.get_active_model()
-    if not mask.any():
+    if not observed_motion_mask.any():
         df["model_name"] = model.name
         logger.info("Predicted 0/%d rows with model '%s'", len(df), model.name)
         return df
 
-    preds = model.predict(df[mask])
+    preds = model.predict(df[observed_motion_mask])
 
-    df.loc[mask, "pred_next_latitude"]  = preds["pred_next_latitude"]
-    df.loc[mask, "pred_next_longitude"] = preds["pred_next_longitude"]
+    predicted_delta_lat = preds["pred_next_latitude"] - df.loc[observed_motion_mask, "latitude"]
+    predicted_delta_lon = preds["pred_next_longitude"] - df.loc[observed_motion_mask, "longitude"]
+    plausible_prediction_mask = (
+        predicted_delta_lat.abs().le(MAX_ABS_TARGET_DELTA_DEGREES)
+        & predicted_delta_lon.abs().le(MAX_ABS_TARGET_DELTA_DEGREES)
+    )
+    plausible_preds = preds.loc[plausible_prediction_mask]
+
+    df.loc[plausible_preds.index, "pred_next_latitude"]  = plausible_preds["pred_next_latitude"]
+    df.loc[plausible_preds.index, "pred_next_longitude"] = plausible_preds["pred_next_longitude"]
     df["model_name"] = model.name
 
     logger.info(
         "Predicted %d/%d rows with model '%s'",
-        mask.sum(), len(df), model.name,
+        len(plausible_preds), len(df), model.name,
     )
     return df
 

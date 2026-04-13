@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import numpy as np
@@ -12,7 +12,7 @@ import psycopg2
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from ais_etl.etl.config import DB_CONFIG
+from ais_etl.etl.config import DB_CONFIG, ETL_CONFIG
 from ais_etl.etl.pipeline import ensure_schema
 
 
@@ -117,6 +117,8 @@ def get_data_response(
 
 def get_vessels_response() -> JSONResponse:
     """Return the latest position and prediction row for each active vessel."""
+    active_since = datetime.now(tz=timezone.utc) - timedelta(seconds=ETL_CONFIG["lookback_seconds"])
+
     conn = psycopg2.connect(**DB_CONFIG)
     try:
         ensure_schema(conn)
@@ -141,6 +143,7 @@ def get_vessels_response() -> JSONResponse:
                     ORDER BY p.ais_time DESC, p.id DESC
                 ) AS row_num
             FROM ais_predictions p
+            WHERE p.ais_time >= %s
         )
         SELECT
             rp.mmsi,
@@ -163,7 +166,7 @@ def get_vessels_response() -> JSONResponse:
         WHERE rp.row_num = 1
         """
         with conn.cursor() as cur:
-            cur.execute(query)
+            cur.execute(query, (active_since,))
             rows = cur.fetchall()
             cols = [desc[0] for desc in cur.description]
         df = pd.DataFrame(rows, columns=cols)

@@ -20,7 +20,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from ais_etl.etl.config import DB_CONFIG, ETL_CONFIG
 from ais_etl.etl.model import ModelRegistry
-from ais_etl.etl.pipeline import run_once
+from ais_etl.etl.pipeline import ensure_schema, run_once
 from ais_etl.etl.trainer import train as run_train
 
 logger = logging.getLogger(__name__)
@@ -36,46 +36,48 @@ def get_vessels():
     """Return the latest position + prediction for every active vessel."""
     conn = psycopg2.connect(**DB_CONFIG)
     try:
+        ensure_schema(conn)
         query = """
-        WITH latest AS (
-            SELECT DISTINCT ON (p.mmsi)
+        WITH ranked_predictions AS (
+            SELECT
+                p.id,
+                p.ais_message_id,
                 p.mmsi,
                 p.ais_time,
                 p.latitude,
                 p.longitude,
                 p.pred_next_latitude,
                 p.pred_next_longitude,
-                p.model_name
+                p.model_name,
+                LAG(p.ais_time) OVER (
+                    PARTITION BY p.mmsi
+                    ORDER BY p.ais_time, p.id
+                ) AS prev_ais_time,
+                ROW_NUMBER() OVER (
+                    PARTITION BY p.mmsi
+                    ORDER BY p.ais_time DESC, p.id DESC
+                ) AS row_num
             FROM ais_predictions p
-            ORDER BY p.mmsi, p.ais_time DESC
-        ),
-        prev AS (
-            SELECT DISTINCT ON (p.mmsi)
-                p.mmsi,
-                p.ais_time AS prev_ais_time
-            FROM ais_predictions p
-            ORDER BY p.mmsi, p.ais_time DESC
-            OFFSET 1
         )
         SELECT
-            l.mmsi,
+            rp.mmsi,
             v.name          AS vessel_name,
             v.vessel_type,
-            l.latitude,
-            l.longitude,
-            l.pred_next_latitude,
-            l.pred_next_longitude,
-            l.model_name,
-            l.ais_time,
+            rp.latitude,
+            rp.longitude,
+            rp.pred_next_latitude,
+            rp.pred_next_longitude,
+            rp.model_name,
+            rp.ais_time,
             m.sog,
             m.cog,
             m.heading,
             m.nav_status,
-            EXTRACT(EPOCH FROM (l.ais_time - p.prev_ais_time)) AS delta_time_sec
-        FROM latest l
-        LEFT JOIN vessels v        ON v.mmsi = l.mmsi
-        LEFT JOIN ais_messages m   ON m.mmsi = l.mmsi AND m.ais_time = l.ais_time
-        LEFT JOIN prev p           ON p.mmsi = l.mmsi
+            EXTRACT(EPOCH FROM (rp.ais_time - rp.prev_ais_time)) AS delta_time_sec
+        FROM ranked_predictions rp
+        LEFT JOIN vessels v      ON v.mmsi = rp.mmsi
+        LEFT JOIN ais_messages m ON m.id = rp.ais_message_id
+        WHERE rp.row_num = 1
         """
         with conn.cursor() as cur:
             cur.execute(query)

@@ -170,31 +170,119 @@ The dashboard is not built with Streamlit or React. It is a lightweight custom f
 ## Environment Requirements
 
 - Python `3.12` or compatible `3.x`
-- PostgreSQL running locally on `localhost:5432`
-- database `postgres`
-- user `postgres`
+- PostgreSQL `13+` running locally on `localhost:5432`
+- database `postgres` or another PostgreSQL database you configure via environment variables
+- database user with permission to create tables, indexes, and constraints
 - internet access for live Digitraffic MQTT ingestion
+
+Python dependencies are installed from:
+
+- root [requirements.txt](/Users/riteshbhandari/Documents/Dokumentit%20%E2%80%93%20Ritesh%20-%20MacBook%20Pro/GitHub/ais-analytics/requirements.txt)
+- ETL/app [ais_etl/requirements.txt](/Users/riteshbhandari/Documents/Dokumentit%20%E2%80%93%20Ritesh%20-%20MacBook%20Pro/GitHub/ais-analytics/ais_etl/requirements.txt)
+
+Main runtime dependencies:
+
+- `psycopg2-binary`
+- `pandas`
+- `numpy`
+- `xgboost`
+- `fastapi`
+- `uvicorn`
+- `paho-mqtt`
+- `python-dotenv`
+
+Notebook and analysis dependencies included in the repository:
+
+- `matplotlib`
+- `pydeck`
+- `notebook`
+- `nbformat`
 
 Environment variables can be loaded from `.env`.
 
 Example:
 
 ```env
+AIS_DB_NAME=postgres
+AIS_DB_USER=postgres
 AIS_DB_PASSWORD=your_database_password
+AIS_DB_HOST=localhost
+AIS_DB_PORT=5432
 ETL_ACTIVE_MODEL=constant_velocity
 ETL_ENABLE_TRAINING=0
 ETL_ENABLE_INGESTOR=1
 ETL_INTERVAL_SECONDS=30
+ETL_LOOKBACK_SECONDS=1800
+ETL_MAX_GAP_SECONDS=600
+ETL_MAX_DELTA_DEG=0.1
+HOST=0.0.0.0
+PORT=8000
 ```
 
-## Setup
+## Deployment / Setup
+
+These steps are sufficient to deploy the project locally for grading or demonstration. The project assumes PostgreSQL is already installed and running.
+
+### 1. Create a virtual environment and install dependencies
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install -r requirements.txt
+```
+
+### 2. Create or choose a PostgreSQL database
+
+If you use the default local setup from this project, the database and user are both `postgres`.
+
+Example:
+
+```bash
+createdb postgres
+```
+
+If the database already exists, reuse it and set the corresponding environment variables.
+
+### 3. Initialize the database schema
+
+Run the base schema:
+
+```bash
 psql -U postgres -d postgres -f sql/schema.sql
 ```
+
+If you want to apply the prediction schema migration explicitly for an existing database, run:
+
+```bash
+psql -U postgres -d postgres -f ais_etl/migrations/001_add_predictions.sql
+```
+
+Optional hardening migration:
+
+```bash
+psql -U postgres -d postgres -f sql/migrations/harden_schema.sql
+```
+
+### 4. Configure environment variables
+
+Create a `.env` file in the repository root or export variables manually before starting the application.
+
+Minimum required variables for a default local deployment:
+
+```env
+AIS_DB_PASSWORD=your_database_password
+ETL_ACTIVE_MODEL=constant_velocity
+ETL_ENABLE_TRAINING=0
+ETL_ENABLE_INGESTOR=1
+```
+
+### 5. Start the application
+
+The application starts:
+
+- the MQTT ingestor in a background thread
+- the ETL loop in a background thread
+- the FastAPI server in the foreground
 
 ## Run The Application
 
@@ -214,13 +302,39 @@ Open:
 http://127.0.0.1:8000/
 ```
 
+Because the default server host is `0.0.0.0`, the dashboard can also be opened from another device on the same LAN by using:
+
+```text
+http://<your-local-ip>:8000/
+```
+
 ### Preview mode
 
 Use this when you want to inspect the dashboard or API without waiting for live MQTT data:
 
 ```bash
+source .venv/bin/activate
 ETL_ENABLE_INGESTOR=0 ETL_ENABLE_TRAINING=0 python3 -m ais_etl
 ```
+
+### Optional training mode
+
+The repository also contains an experimental XGBoost training path. This is not required for the deployed final project, but can be enabled for experimentation.
+
+```bash
+source .venv/bin/activate
+ETL_ACTIVE_MODEL=xgboost ETL_ENABLE_TRAINING=1 python3 -m ais_etl
+```
+
+## Deployment Notes
+
+- Default web server bind: `0.0.0.0:8000`
+- Default ETL interval: `30` seconds
+- Default ETL lookback window: `30` minutes
+- Default deployed model: `constant_velocity`
+- The application can initialize missing tables on startup, but running the SQL schema files explicitly is recommended for deployment clarity.
+- Internet access is required only for live Digitraffic ingestion. Preview mode works without the live feed.
+- The dashboard and API are served by the same FastAPI application.
 
 ## What The ETL Does
 
@@ -280,7 +394,7 @@ The project is in good submission shape, but these are the remaining weaker spot
 
 - there is limited automated test coverage
 - the project documentation under `docs/` still contains older wording that mentions Streamlit, while the final implementation uses FastAPI + Leaflet
-- the dashboard and frontend are intentionally lightweight and kept in a single server file for simplicity, not as a large-scale production frontend architecture
+- the dashboard and frontend are intentionally lightweight and modularized for course-project maintainability, not as a large-scale production frontend architecture
 
 ## Short Presentation Summary
 

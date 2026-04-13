@@ -170,6 +170,10 @@ def _run_ingestor_package() -> None:
 
 
 def _start_ingestor() -> threading.Thread:
+    if not ETL_CONFIG["ingestor_enabled"]:
+        logger.info("Ingestor disabled by configuration.")
+        return None
+
     if _INGESTOR_AS_PACKAGE:
         target = _run_ingestor_package
         logger.info("Ingestor: using package import.")
@@ -217,8 +221,11 @@ def main() -> None:
     logger.info("ETL loop started (interval=%ds).", ETL_CONFIG["interval_seconds"])
 
     # Trainer scheduler 
-    threading.Thread(target=_trainer_thread, name="trainer", daemon=True).start()
-    logger.info("Trainer scheduler started (every %dh).", ETL_CONFIG["retrain_interval_hours"])
+    if ETL_CONFIG["enable_training"]:
+        threading.Thread(target=_trainer_thread, name="trainer", daemon=True).start()
+        logger.info("Trainer scheduler started (every %dh).", ETL_CONFIG["retrain_interval_hours"])
+    else:
+        logger.info("Trainer scheduler disabled. Active model: %s", ETL_CONFIG["active_model"])
 
     # Web server
     host = os.getenv("HOST", "0.0.0.0")

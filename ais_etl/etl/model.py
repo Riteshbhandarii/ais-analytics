@@ -14,10 +14,13 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from .config import ETL_CONFIG
+
 logger = logging.getLogger(__name__)
 
 MODELS_DIR = Path(__file__).parent.parent / "models"
 MODELS_DIR.mkdir(exist_ok=True)
+XGB_MODEL_PATH = MODELS_DIR / "xgboost.pkl"
 
 class BaseModel(ABC):
     name: str
@@ -76,10 +79,17 @@ class XGBoostModel(BaseModel):
 class ModelRegistry:
     _FALLBACK = ConstantVelocityModel()
 
-    def __init__(self):
+    def __init__(self, preferred_model: str | None = None):
         self._lock = threading.RLock()
         self._active: BaseModel = self._FALLBACK
+        self._preferred_model = (preferred_model or ETL_CONFIG["active_model"]).strip().lower()
         self._xgb_mtime: Optional[float] = None
+        if self._preferred_model not in {"constant_velocity", "xgboost"}:
+            logger.warning(
+                "Unknown ETL_ACTIVE_MODEL '%s'; falling back to constant_velocity.",
+                self._preferred_model,
+            )
+            self._preferred_model = "constant_velocity"
 
     def get_active_model(self) -> BaseModel:
         self._reload_if_updated()
@@ -92,19 +102,22 @@ class ModelRegistry:
             logger.info("Active model set to '%s'", model.name)
 
     def _reload_if_updated(self) -> None:
-        xgb_path = MODELS_DIR / "xgboost.pkl"
-        if not xgb_path.exists():
+        if self._preferred_model != "xgboost":
             return
-        mtime = xgb_path.stat().st_mtime
+        if not XGB_MODEL_PATH.exists():
+            with self._lock:
+                self._active = self._FALLBACK
+            return
+        mtime = XGB_MODEL_PATH.stat().st_mtime
         if mtime == self._xgb_mtime:
             return
         try:
-            with xgb_path.open("rb") as f:
+            with XGB_MODEL_PATH.open("rb") as f:
                 artifact = pickle.load(f)
             model = XGBoostModel(artifact)
             with self._lock:
                 self._active   = model
                 self._xgb_mtime = mtime
-            logger.info("XGBoost model reloaded from %s", xgb_path)
+            logger.info("XGBoost model reloaded from %s", XGB_MODEL_PATH)
         except Exception as exc:
             logger.error("Failed to reload XGBoost model: %s", exc)

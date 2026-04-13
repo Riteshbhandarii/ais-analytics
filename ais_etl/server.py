@@ -18,7 +18,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from ais_etl.etl.config import DB_CONFIG
+from ais_etl.etl.config import DB_CONFIG, ETL_CONFIG
 from ais_etl.etl.model import ModelRegistry
 from ais_etl.etl.pipeline import run_once
 from ais_etl.etl.trainer import train as run_train
@@ -118,6 +118,9 @@ def trigger_run():
 @app.post("/api/train")
 def trigger_train():
     """Kick off model retraining in a background thread."""
+    if not ETL_CONFIG["enable_training"]:
+        return JSONResponse({"status": "training disabled"}, status_code=409)
+
     if not _train_lock.acquire(blocking=False):
         return JSONResponse({"status": "training already in progress"}, status_code=409)
 

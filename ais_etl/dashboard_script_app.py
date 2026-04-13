@@ -213,17 +213,14 @@ async function refresh() {
 
       animateMarker(markers[key], lat, lon, targetLat, targetLon, 30000, animationFrames);
 
-      const horizonSteps = 30;
       const maxGapSeconds = 60;
       if (
         vessel.pred_next_latitude != null &&
         vessel.pred_next_longitude != null &&
         (vessel.delta_time_sec == null || vessel.delta_time_sec <= maxGapSeconds)
       ) {
-        const dLat = Number(vessel.pred_next_latitude) - Number(vessel.latitude);
-        const dLon = Number(vessel.pred_next_longitude) - Number(vessel.longitude);
-        const projectedLat = lat + dLat * horizonSteps;
-        const projectedLon = lon + dLon * horizonSteps;
+        const projectedLat = Number(vessel.pred_next_latitude);
+        const projectedLon = Number(vessel.pred_next_longitude);
 
         if (!Number.isNaN(projectedLat) && !Number.isNaN(projectedLon)) {
           if (arrows[key]) map.removeLayer(arrows[key]);

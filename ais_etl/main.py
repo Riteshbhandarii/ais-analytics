@@ -25,7 +25,7 @@ import psycopg2
 from ais_etl.etl.config import DB_CONFIG, ETL_CONFIG
 from ais_etl.etl.pipeline import run_loop
 from ais_etl.etl.trainer import train as run_train
-from ais_etl.server import app, registry
+from ais_etl.server import app, registry, set_last_status
 
 try:
     import ingestor as _ingestor_mod
@@ -187,7 +187,7 @@ def _start_ingestor() -> threading.Thread:
 
 def _etl_thread():
     time.sleep(5)
-    run_loop(registry)
+    run_loop(registry, status_callback=set_last_status)
 
 
 def _trainer_thread():

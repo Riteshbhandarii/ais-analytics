@@ -30,6 +30,18 @@ app = FastAPI(title="AIS ETL Dashboard")
 registry     = ModelRegistry()
 _last_status: dict[str, Any] = {}
 _train_lock  = threading.Lock()
+_status_lock = threading.Lock()
+
+
+def set_last_status(status: dict[str, Any]) -> None:
+    global _last_status
+    with _status_lock:
+        _last_status = dict(status)
+
+
+def get_last_status() -> dict[str, Any]:
+    with _status_lock:
+        return dict(_last_status)
 
 @app.get("/api/vessels")
 def get_vessels():
@@ -103,16 +115,16 @@ def get_vessels():
 
 @app.get("/api/status")
 def get_status():
-    return JSONResponse(_last_status or {"status": "no run yet"})
+    return JSONResponse(get_last_status() or {"status": "no run yet"})
 
 
 @app.post("/api/run")
 def trigger_run():
     """Run one ETL cycle synchronously (for manual trigger / testing)."""
-    global _last_status
     try:
-        _last_status = run_once(registry)
-        return JSONResponse(_last_status)
+        status = run_once(registry)
+        set_last_status(status)
+        return JSONResponse(status)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 

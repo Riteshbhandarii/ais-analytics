@@ -317,12 +317,24 @@ def run_once(registry: ModelRegistry) -> dict:
         gc.collect()
 
 
-def run_loop(registry: ModelRegistry, interval_seconds: int = ETL_CONFIG["interval_seconds"]) -> None:
+def run_loop(
+    registry: ModelRegistry,
+    interval_seconds: int = ETL_CONFIG["interval_seconds"],
+    status_callback=None,
+) -> None:
     """Run ETL cycles forever, sleeping between runs."""
     logger.info("ETL loop started. Interval: %ds", interval_seconds)
     while True:
         try:
-            run_once(registry)
+            status = run_once(registry)
+            if status_callback is not None:
+                status_callback(status)
         except Exception as exc:
             logger.error("ETL cycle failed: %s", exc, exc_info=True)
+            if status_callback is not None:
+                status_callback({
+                    "status": "error",
+                    "error": str(exc),
+                    "timestamp": datetime.now(tz=timezone.utc).isoformat(),
+                })
         time.sleep(interval_seconds)

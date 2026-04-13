@@ -383,6 +383,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     text-align: right;
     font-weight: 600;
     font-size: 0.92rem;
+    overflow-wrap: anywhere;
   }
 
   .legend {
@@ -496,6 +497,33 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     display: flex;
     flex-direction: column;
     gap: 18px;
+  }
+
+  .detail-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .detail-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 7px 11px;
+    border-radius: 999px;
+    background: rgba(11, 114, 133, 0.08);
+    color: var(--sea-deep);
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .detail-section-title {
+    font-size: 0.73rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    font-weight: 700;
+    margin-top: 2px;
   }
 
   .detail-empty {
@@ -715,19 +743,27 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <h3 id="info-name">Unknown vessel</h3>
           <div class="detail-subtitle" id="info-subtitle">MMSI pending</div>
         </div>
+        <div class="detail-pills">
+          <span class="detail-pill" id="info-status-pill">Status -</span>
+          <span class="detail-pill" id="info-speed-pill">Speed -</span>
+          <span class="detail-pill" id="info-direction-pill">Direction -</span>
+        </div>
         <div class="detail-grid">
+          <div class="detail-row"><span>Current status</span><strong id="info-status">-</strong></div>
+          <div class="detail-row"><span>Last update</span><strong id="info-last-update">-</strong></div>
+          <div class="detail-row"><span>Movement summary</span><strong id="info-movement">-</strong></div>
+          <div class="detail-row"><span>Predicted shift</span><strong id="info-shift">-</strong></div>
+          <div class="detail-row"><span>Prediction algorithm</span><strong id="info-model">-</strong></div>
+        </div>
+        <div class="detail-section-title">Technical details</div>
+        <div class="detail-grid">
+          <div class="detail-row"><span>MMSI</span><strong id="info-mmsi">-</strong></div>
           <div class="detail-row"><span>Vessel type</span><strong id="info-type">-</strong></div>
-          <div class="detail-row"><span>Last AIS time</span><strong id="info-time">-</strong></div>
-          <div class="detail-row"><span>Latitude</span><strong id="info-lat">-</strong></div>
-          <div class="detail-row"><span>Longitude</span><strong id="info-lon">-</strong></div>
-          <div class="detail-row"><span>Speed over ground</span><strong id="info-sog">-</strong></div>
+          <div class="detail-row"><span>Current position</span><strong id="info-position">-</strong></div>
+          <div class="detail-row"><span>Predicted position</span><strong id="info-pred-position">-</strong></div>
           <div class="detail-row"><span>Course / heading</span><strong id="info-heading">-</strong></div>
           <div class="detail-row"><span>Navigation status</span><strong id="info-nav">-</strong></div>
           <div class="detail-row"><span>Message gap</span><strong id="info-gap">-</strong></div>
-          <div class="detail-row"><span>Predicted latitude</span><strong id="info-pred-lat">-</strong></div>
-          <div class="detail-row"><span>Predicted longitude</span><strong id="info-pred-lon">-</strong></div>
-          <div class="detail-row"><span>Prediction delta</span><strong id="info-delta">-</strong></div>
-          <div class="detail-row"><span>Algorithm</span><strong id="info-model">-</strong></div>
         </div>
       </div>
     </section>
@@ -839,6 +875,65 @@ function formatTime(value) {
   }) + ' UTC';
 }
 
+function formatRelativeTime(value) {
+  const parsed = parseUtc(value);
+  if (!parsed) return '-';
+
+  const deltaSeconds = Math.max(0, Math.round((Date.now() - parsed.getTime()) / 1000));
+  if (deltaSeconds < 60) return `${deltaSeconds}s ago`;
+
+  const deltaMinutes = Math.round(deltaSeconds / 60);
+  if (deltaMinutes < 60) return `${deltaMinutes} min ago`;
+
+  const deltaHours = Math.round(deltaMinutes / 60);
+  if (deltaHours < 24) return `${deltaHours} h ago`;
+
+  const deltaDays = Math.round(deltaHours / 24);
+  return `${deltaDays} d ago`;
+}
+
+function directionFromBearing(angle) {
+  if (angle == null || Number.isNaN(Number(angle))) return '-';
+  const normalized = ((Number(angle) % 360) + 360) % 360;
+  const directions = ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'];
+  return directions[Math.round(normalized / 45) % 8];
+}
+
+function directionFromDelta(dLat, dLon) {
+  if (dLat == null || dLon == null) return '-';
+  if (Math.abs(dLat) < 1e-9 && Math.abs(dLon) < 1e-9) return 'Same position';
+  const bearing = (Math.atan2(dLon, dLat) * 180 / Math.PI + 360) % 360;
+  return directionFromBearing(bearing);
+}
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  if ([lat1, lon1, lat2, lon2].some((value) => value == null || Number.isNaN(Number(value)))) {
+    return null;
+  }
+
+  const toRad = (degrees) => Number(degrees) * Math.PI / 180;
+  const earthRadiusKm = 6371;
+  const dLat = toRad(Number(lat2) - Number(lat1));
+  const dLon = toRad(Number(lon2) - Number(lon1));
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+
+  return 2 * earthRadiusKm * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function formatDistance(distanceKm) {
+  if (distanceKm == null || Number.isNaN(Number(distanceKm))) return '-';
+  if (distanceKm < 0.1) return `${Math.round(distanceKm * 1000)} m`;
+  if (distanceKm < 10) return `${distanceKm.toFixed(1)} km`;
+  return `${distanceKm.toFixed(0)} km`;
+}
+
+function navStatusName(value) {
+  if (value == null) return 'Unknown';
+  return NAV_STATUS_LABELS[value] || String(value);
+}
+
 function describeFreshness(vessels) {
   const times = vessels
     .map((v) => parseUtc(v.ais_time))
@@ -913,24 +1008,50 @@ function showInfo(vessel) {
   const dLon = vessel.pred_next_longitude != null && vessel.longitude != null
     ? Number(vessel.pred_next_longitude) - Number(vessel.longitude)
     : null;
+  const predictedDistanceKm = haversineKm(
+    vessel.latitude,
+    vessel.longitude,
+    vessel.pred_next_latitude,
+    vessel.pred_next_longitude
+  );
+  const projectedDirection = directionFromDelta(dLat, dLon);
+  const travelDirection = directionFromBearing(vessel.cog != null ? vessel.cog : vessel.heading);
+  const statusName = navStatusName(vessel.nav_status);
+  const speedText = vessel.sog != null ? formatNumber(vessel.sog, 1, ' kn') : 'Unknown speed';
+  const movementSummary =
+    travelDirection === '-'
+      ? `Moving at ${speedText}`
+      : `Moving ${travelDirection.toLowerCase()} at ${speedText}`;
+  const shiftSummary =
+    predictedDistanceKm == null || projectedDirection === '-'
+      ? 'No prediction available'
+      : `${formatDistance(predictedDistanceKm)} toward ${projectedDirection.toLowerCase()}`;
 
   document.getElementById('selection-state').textContent = vessel.vessel_name || `MMSI ${vessel.mmsi}`;
   document.getElementById('info-name').textContent = vessel.vessel_name || 'Unnamed vessel';
   document.getElementById('info-subtitle').textContent = `MMSI ${vessel.mmsi}`;
+  document.getElementById('info-status-pill').textContent = statusName;
+  document.getElementById('info-speed-pill').textContent = speedText;
+  document.getElementById('info-direction-pill').textContent =
+    projectedDirection !== '-' && projectedDirection !== 'Same position'
+      ? `Toward ${projectedDirection}`
+      : (travelDirection !== '-' ? travelDirection : 'Direction unknown');
+  document.getElementById('info-status').textContent = statusName;
+  document.getElementById('info-last-update').textContent =
+    vessel.ais_time ? `${formatRelativeTime(vessel.ais_time)} (${formatTime(vessel.ais_time)})` : '-';
+  document.getElementById('info-movement').textContent = movementSummary;
+  document.getElementById('info-shift').textContent = shiftSummary;
+  document.getElementById('info-model').textContent = formatModelName(vessel.model_name);
+  document.getElementById('info-mmsi').textContent = vessel.mmsi;
   document.getElementById('info-type').textContent = vessel.vessel_type || '-';
-  document.getElementById('info-time').textContent = formatTime(vessel.ais_time);
-  document.getElementById('info-lat').textContent = formatNumber(vessel.latitude, 5);
-  document.getElementById('info-lon').textContent = formatNumber(vessel.longitude, 5);
-  document.getElementById('info-sog').textContent = formatNumber(vessel.sog, 1, ' kn');
+  document.getElementById('info-position').textContent =
+    `${formatNumber(vessel.latitude, 5)}, ${formatNumber(vessel.longitude, 5)}`;
+  document.getElementById('info-pred-position').textContent =
+    `${formatNumber(vessel.pred_next_latitude, 5)}, ${formatNumber(vessel.pred_next_longitude, 5)}`;
   document.getElementById('info-heading').textContent =
     `${formatNumber(vessel.cog, 1, ' deg')} / ${vessel.heading != null ? vessel.heading + ' deg' : '-'}`;
   document.getElementById('info-nav').textContent = navStatusLabel(vessel.nav_status);
   document.getElementById('info-gap').textContent = vessel.delta_time_sec != null ? `${Math.round(vessel.delta_time_sec)} s` : '-';
-  document.getElementById('info-pred-lat').textContent = formatNumber(vessel.pred_next_latitude, 5);
-  document.getElementById('info-pred-lon').textContent = formatNumber(vessel.pred_next_longitude, 5);
-  document.getElementById('info-delta').textContent =
-    dLat == null || dLon == null ? '-' : `${dLat.toFixed(5)}, ${dLon.toFixed(5)}`;
-  document.getElementById('info-model').textContent = formatModelName(vessel.model_name);
 }
 
 function clearSelectionIfMissing(vessels) {

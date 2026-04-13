@@ -1,0 +1,9 @@
+psycopg2-binary
+pandas
+numpy
+xgboost
+fastapi
+uvicorn
+paho-mqtt
+certifi
+python-dotenv

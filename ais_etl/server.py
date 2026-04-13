@@ -282,6 +282,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     margin-bottom: 6px;
   }
 
+  .model-value {
+    font-size: 1.18rem;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+  }
+
   .metric-card small {
     color: rgba(247, 250, 251, 0.74);
     line-height: 1.4;
@@ -624,9 +631,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <small id="prediction-note">Fresh forecast overlays on the map.</small>
         </div>
         <div class="metric-card">
-          <span>Active model</span>
-          <strong id="model-badge">constant_velocity</strong>
-          <small id="model-note">Default deployment model.</small>
+          <span>Prediction algorithm</span>
+          <strong id="model-badge" class="model-value">Constant Velocity</strong>
+          <small id="model-note">Rule-based deployed algorithm.</small>
         </div>
         <div class="metric-card">
           <span>Last ETL run</span>
@@ -720,7 +727,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <div class="detail-row"><span>Predicted latitude</span><strong id="info-pred-lat">-</strong></div>
           <div class="detail-row"><span>Predicted longitude</span><strong id="info-pred-lon">-</strong></div>
           <div class="detail-row"><span>Prediction delta</span><strong id="info-delta">-</strong></div>
-          <div class="detail-row"><span>Model</span><strong id="info-model">-</strong></div>
+          <div class="detail-row"><span>Algorithm</span><strong id="info-model">-</strong></div>
         </div>
       </div>
     </section>
@@ -733,7 +740,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </div>
       </div>
       <div class="route-note">
-        Constant velocity is the deployed model because it is fast to explain, stable in a live ETL loop, and good enough for short-horizon vessel movement projection without the extra operational overhead of continuous ML retraining.
+        Constant velocity is the deployed prediction algorithm because it is easy to explain, stable in a live ETL loop, and strong enough for short-horizon vessel projection without the overhead of continuous ML retraining.
       </div>
       <div class="pipeline-strip" style="margin-top:16px">
         <div class="pipeline-step">
@@ -806,6 +813,15 @@ function parseUtc(value) {
 function formatNumber(value, digits = 1, suffix = '') {
   if (value == null || Number.isNaN(Number(value))) return '-';
   return `${Number(value).toFixed(digits)}${suffix}`;
+}
+
+function formatModelName(name) {
+  if (!name) return '-';
+  return String(name)
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
 }
 
 function formatTime(value) {
@@ -914,7 +930,7 @@ function showInfo(vessel) {
   document.getElementById('info-pred-lon').textContent = formatNumber(vessel.pred_next_longitude, 5);
   document.getElementById('info-delta').textContent =
     dLat == null || dLon == null ? '-' : `${dLat.toFixed(5)}, ${dLon.toFixed(5)}`;
-  document.getElementById('info-model').textContent = vessel.model_name || '-';
+  document.getElementById('info-model').textContent = formatModelName(vessel.model_name);
 }
 
 function clearSelectionIfMissing(vessels) {
@@ -949,7 +965,9 @@ function updateSummary(vessels) {
   }
 
   if (vessels.length > 0 && vessels[0].model_name) {
-    document.getElementById('model-badge').textContent = vessels[0].model_name;
+    const algorithmName = formatModelName(vessels[0].model_name);
+    document.getElementById('model-badge').textContent = algorithmName;
+    document.getElementById('model-note').textContent = `${algorithmName} is the deployed prediction algorithm.`;
   }
 }
 
@@ -960,7 +978,7 @@ async function refreshStatus() {
 }
 
 function markerPopup(vessel) {
-  return `<strong>${vessel.vessel_name || 'Unnamed vessel'}</strong><br>MMSI ${vessel.mmsi}<br>Model ${vessel.model_name || '-'}<br>SOG ${formatNumber(vessel.sog, 1, ' kn')}`;
+  return `<strong>${vessel.vessel_name || 'Unnamed vessel'}</strong><br>MMSI ${vessel.mmsi}<br>Algorithm ${formatModelName(vessel.model_name)}<br>SOG ${formatNumber(vessel.sog, 1, ' kn')}`;
 }
 
 async function refresh() {

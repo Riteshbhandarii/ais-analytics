@@ -22,6 +22,94 @@ logger = logging.getLogger(__name__)
 
 MAX_GAP_SECONDS = ETL_CONFIG["max_gap_seconds"]
 
+CORE_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS vessels (
+    mmsi BIGINT PRIMARY KEY,
+    name TEXT,
+    imo BIGINT,
+    callsign TEXT,
+    vessel_type TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT vessels_mmsi_positive CHECK (mmsi > 0)
+);
+
+CREATE TABLE IF NOT EXISTS ais_messages (
+    id BIGSERIAL PRIMARY KEY,
+    ais_time TIMESTAMPTZ NOT NULL,
+    mmsi BIGINT NOT NULL REFERENCES vessels (mmsi),
+    latitude DOUBLE PRECISION NOT NULL,
+    longitude DOUBLE PRECISION NOT NULL,
+    sog DOUBLE PRECISION,
+    cog DOUBLE PRECISION,
+    heading INTEGER,
+    nav_status INTEGER,
+    source_topic TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT ais_messages_latitude_range CHECK (latitude BETWEEN -90 AND 90),
+    CONSTRAINT ais_messages_longitude_range CHECK (longitude BETWEEN -180 AND 180),
+    CONSTRAINT ais_messages_sog_range CHECK (sog IS NULL OR sog >= 0),
+    CONSTRAINT ais_messages_cog_range CHECK (cog IS NULL OR cog BETWEEN 0 AND 360),
+    CONSTRAINT ais_messages_heading_range CHECK (heading IS NULL OR heading BETWEEN 0 AND 511),
+    CONSTRAINT ais_messages_nav_status_range CHECK (nav_status IS NULL OR nav_status BETWEEN 0 AND 15),
+    CONSTRAINT ais_messages_dedup UNIQUE (mmsi, ais_time, latitude, longitude)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ais_messages_mmsi ON ais_messages (mmsi);
+CREATE INDEX IF NOT EXISTS idx_ais_messages_ais_time ON ais_messages (ais_time);
+"""
+
+PREDICTIONS_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS ais_predictions (
+    id BIGSERIAL PRIMARY KEY,
+    ais_message_id BIGINT REFERENCES ais_messages(id),
+    mmsi BIGINT NOT NULL,
+    ais_time TIMESTAMPTZ NOT NULL,
+    latitude DOUBLE PRECISION NOT NULL,
+    longitude DOUBLE PRECISION NOT NULL,
+    pred_next_latitude DOUBLE PRECISION,
+    pred_next_longitude DOUBLE PRECISION,
+    model_name TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE ais_predictions
+    ADD COLUMN IF NOT EXISTS ais_message_id BIGINT REFERENCES ais_messages(id);
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'ais_predictions_mmsi_ais_time_key'
+    ) THEN
+        ALTER TABLE ais_predictions DROP CONSTRAINT ais_predictions_mmsi_ais_time_key;
+    END IF;
+END $$;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'ais_predictions_ais_message_id_key'
+    ) THEN
+        ALTER TABLE ais_predictions
+            ADD CONSTRAINT ais_predictions_ais_message_id_key UNIQUE (ais_message_id);
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_ais_pred_mmsi ON ais_predictions(mmsi);
+CREATE INDEX IF NOT EXISTS idx_ais_pred_time ON ais_predictions(ais_time DESC);
+"""
+
+
+def ensure_schema(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute(CORE_SCHEMA_SQL)
+        cur.execute(PREDICTIONS_SCHEMA_SQL)
+    conn.commit()
+
 
 def extract(conn, lookback_seconds: int = ETL_CONFIG["lookback_seconds"]) -> pd.DataFrame:
     """Pull recent AIS messages from Postgres."""
@@ -123,10 +211,17 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
 def predict(df: pd.DataFrame, registry: ModelRegistry) -> pd.DataFrame:
     """Add predicted next lat/lon to each row using the active model."""
     df = df.copy()
+    df["pred_next_latitude"] = np.nan
+    df["pred_next_longitude"] = np.nan
 
     mask = df["delta_latitude"].notna() & df["delta_longitude"].notna()
 
     model = registry.get_active_model()
+    if not mask.any():
+        df["model_name"] = model.name
+        logger.info("Predicted 0/%d rows with model '%s'", len(df), model.name)
+        return df
+
     preds = model.predict(df[mask])
 
     df.loc[mask, "pred_next_latitude"]  = preds["pred_next_latitude"]
@@ -139,28 +234,6 @@ def predict(df: pd.DataFrame, registry: ModelRegistry) -> pd.DataFrame:
     )
     return df
 
-def ensure_predictions_table(conn) -> None:
-    with conn.cursor() as cur:
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS ais_predictions (
-                id                  BIGSERIAL PRIMARY KEY,
-                ais_message_id      BIGINT REFERENCES ais_messages(id),
-                mmsi                BIGINT NOT NULL,
-                ais_time            TIMESTAMPTZ NOT NULL,
-                latitude            DOUBLE PRECISION NOT NULL,
-                longitude           DOUBLE PRECISION NOT NULL,
-                pred_next_latitude  DOUBLE PRECISION,
-                pred_next_longitude DOUBLE PRECISION,
-                model_name          TEXT,
-                created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                UNIQUE (mmsi, ais_time)
-            );
-            CREATE INDEX IF NOT EXISTS idx_ais_pred_mmsi ON ais_predictions(mmsi);
-            CREATE INDEX IF NOT EXISTS idx_ais_pred_time ON ais_predictions(ais_time DESC);
-        """)
-        conn.commit()
-
-
 def load(conn, df: pd.DataFrame) -> None:
     """Upsert predictions into ais_predictions table."""
     pred_df = df[df["pred_next_latitude"].notna()].copy()
@@ -171,12 +244,12 @@ def load(conn, df: pd.DataFrame) -> None:
     pred_df = (
         pred_df
         .sort_values("ais_time")
-        .drop_duplicates(subset=["mmsi", "ais_time"], keep="last")
+        .drop_duplicates(subset=["id"], keep="last")
     )
 
     rows = [
         (
-            row.get("id"),      
+            int(row["id"]),
             int(row["mmsi"]),
             row["ais_time"],
             float(row["latitude"]),
@@ -186,8 +259,11 @@ def load(conn, df: pd.DataFrame) -> None:
             str(row.get("model_name", "unknown")),
         )
         for _, row in pred_df.iterrows()
-        if pd.notna(row["mmsi"]) and pd.notna(row["ais_time"])
+        if pd.notna(row["id"]) and pd.notna(row["mmsi"]) and pd.notna(row["ais_time"])
     ]
+    if not rows:
+        logger.warning("No predictions with source message ids to load.")
+        return
 
     with conn.cursor() as cur:
         execute_values(
@@ -197,9 +273,13 @@ def load(conn, df: pd.DataFrame) -> None:
                 (ais_message_id, mmsi, ais_time, latitude, longitude,
                  pred_next_latitude, pred_next_longitude, model_name)
             VALUES %s
-            ON CONFLICT (mmsi, ais_time) DO UPDATE SET
+            ON CONFLICT (ais_message_id) DO UPDATE SET
                 pred_next_latitude  = EXCLUDED.pred_next_latitude,
                 pred_next_longitude = EXCLUDED.pred_next_longitude,
+                latitude            = EXCLUDED.latitude,
+                longitude           = EXCLUDED.longitude,
+                ais_time            = EXCLUDED.ais_time,
+                mmsi                = EXCLUDED.mmsi,
                 model_name          = EXCLUDED.model_name,
                 created_at          = NOW()
             """,
@@ -213,7 +293,7 @@ def run_once(registry: ModelRegistry) -> dict:
     t0 = time.perf_counter()
     conn = psycopg2.connect(**DB_CONFIG)
     try:
-        ensure_predictions_table(conn)
+        ensure_schema(conn)
 
         raw      = extract(conn)
         cleaned  = clean(raw)

@@ -1,10 +1,5 @@
-psycopg2-binary
-paho-mqtt
-python-dotenv
-certifi
-pandas
+-r ais_etl/requirements.txt
 matplotlib
 pydeck
 notebook
 nbformat
-xgboost

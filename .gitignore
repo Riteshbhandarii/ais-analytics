@@ -5,3 +5,7 @@ ingestor.log
 .venv
 datasets/
 .ipynb_checkpoints/
+logs/
+ais_etl/__pycache__/
+ais_etl/etl/__pycache__/
+ais_etl/models/*.pkl

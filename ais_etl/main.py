@@ -16,10 +16,12 @@ import os
 import threading
 import time
 import uuid
+from typing import Any
 
 import certifi
 import paho.mqtt.client as mqtt
 import psycopg2
+from psycopg2 import InterfaceError, OperationalError
 import uvicorn
 
 from ais_etl.etl.config import DB_CONFIG, ETL_CONFIG
@@ -34,7 +36,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def _run_ingestor() -> None:
+def _run_ingestor():
     """
     Self-contained MQTT ingestor.
     It keeps a single DB connection, but serializes writes behind a lock.
@@ -48,8 +50,30 @@ def _run_ingestor() -> None:
     asyncio.set_event_loop(loop)
     db_lock = threading.Lock()
 
-    def _execute(query: str, params: tuple) -> None:
+    def _reconnect_db():
+        nonlocal conn
+        try:
+            conn.close()
+        except Exception:
+            pass
+        conn = psycopg2.connect(**DB_CONFIG)
+        ensure_schema(conn)
+        logger.warning("Ingestor reconnected to PostgreSQL.")
+
+    def _execute(query: str, params: tuple):
         with db_lock:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(query, params)
+                conn.commit()
+                return
+            except (OperationalError, InterfaceError):
+                logger.warning("Ingestor database connection dropped. Reconnecting.")
+                _reconnect_db()
+            except Exception:
+                conn.rollback()
+                raise
+
             try:
                 with conn.cursor() as cur:
                     cur.execute(query, params)
@@ -73,6 +97,16 @@ def _run_ingestor() -> None:
         if lo is not None and p < lo: return None
         if hi is not None and p > hi: return None
         return p
+
+    def _reason_code_value(reason_code):
+        value = getattr(reason_code, "value", reason_code)
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            try:
+                return int(str(value))
+            except (TypeError, ValueError):
+                return None
 
     async def _ensure_vessel(mmsi):
         await asyncio.to_thread(
@@ -124,21 +158,48 @@ def _run_ingestor() -> None:
         except Exception: return
         await _save_vessel(mmsi, data)
 
+    def _track_future(future: asyncio.Future[Any], topic: str):
+        def _done(done_future: asyncio.Future[Any]):
+            try:
+                done_future.result()
+            except Exception as exc:
+                logger.error("Ingestor processing failed for topic %s: %s", topic, exc, exc_info=True)
+
+        future.add_done_callback(_done)
+
     def on_connect(client, userdata, flags, reason_code, properties):
+        code_value = _reason_code_value(reason_code)
+        if code_value not in (0, None):
+            logger.error("Ingestor failed to connect to Digitraffic MQTT: reason_code=%s", reason_code)
+            return
         logger.info("Ingestor connected to Digitraffic MQTT")
         client.subscribe("vessels-v2/+/location")
         client.subscribe("vessels-v2/+/metadata")
+        client.subscribe("vessels-v2/status")
         logger.info("Ingestor subscribed to location + metadata topics")
+
+    def on_disconnect(client, userdata, disconnect_flags, reason_code, properties):
+        logger.warning(
+            "Ingestor disconnected from Digitraffic MQTT: reason_code=%s",
+            reason_code,
+        )
+
+    def on_subscribe(client, userdata, mid, reason_code_list, properties):
+        logger.info("Ingestor MQTT subscription acknowledged: %s", reason_code_list)
 
     def on_message(client, userdata, msg):
         try:
             data = json.loads(msg.payload.decode("utf-8"))
             if msg.topic.endswith("/location"):
-                asyncio.run_coroutine_threadsafe(_proc_location(msg.topic, data), loop)
+                future = asyncio.run_coroutine_threadsafe(_proc_location(msg.topic, data), loop)
+                _track_future(future, msg.topic)
             elif msg.topic.endswith("/metadata"):
-                asyncio.run_coroutine_threadsafe(_proc_meta(msg.topic, data), loop)
+                future = asyncio.run_coroutine_threadsafe(_proc_meta(msg.topic, data), loop)
+                _track_future(future, msg.topic)
+            elif msg.topic.endswith("/status"):
+                logger.info("Digitraffic status topic update: %s", data)
         except Exception as exc:
-            logger.debug("Ingestor message error: %s", exc)
+            logger.error("Ingestor message error on %s: %s", msg.topic, exc, exc_info=True)
 
     client = mqtt.Client(
         client_id=f"ais-{uuid.uuid4()}",
@@ -147,8 +208,11 @@ def _run_ingestor() -> None:
         callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
     )
     client.tls_set(ca_certs=certifi.where())
+    client.reconnect_delay_set(min_delay=1, max_delay=30)
     client.on_connect = on_connect
+    client.on_disconnect = on_disconnect
     client.on_message = on_message
+    client.on_subscribe = on_subscribe
 
     logger.info("Ingestor connecting to meri.digitraffic.fi:443 ...")
     client.connect("meri.digitraffic.fi", 443)
@@ -165,7 +229,7 @@ def _run_ingestor() -> None:
         loop_thread.join(timeout=1)
         conn.close()
 
-def _start_ingestor() -> threading.Thread | None:
+def _start_ingestor():
     if not ETL_CONFIG["ingestor_enabled"]:
         logger.info("Ingestor disabled by configuration.")
         return None
@@ -194,7 +258,7 @@ def _trainer_thread():
             logger.info("Skipping scheduled training because another training job is running.")
         time.sleep(interval)
 
-def main() -> None:
+def main():
     logger.info("Checking database connection...")
     try:
         check_conn = psycopg2.connect(**DB_CONFIG)

@@ -16,7 +16,7 @@ from ais_etl.etl.config import DB_CONFIG, ETL_CONFIG
 from ais_etl.etl.pipeline import ensure_schema
 
 
-def _parse_timestamp(value: str | None, field_name: str) -> datetime | None:
+def _parse_timestamp(value: str | None, field_name: str):
     if value is None:
         return None
 
@@ -36,7 +36,7 @@ def get_data_response(
     end: str | None,
     limit: int,
     output: str,
-) -> JSONResponse | StreamingResponse:
+):
     """Query collected AIS rows with optional vessel/time filters."""
     start_ts = _parse_timestamp(start, "start")
     end_ts = _parse_timestamp(end, "end")
@@ -115,7 +115,7 @@ def get_data_response(
     )
 
 
-def get_vessels_response() -> JSONResponse:
+def get_vessels_response():
     """Return the latest position and prediction row for each active vessel."""
     active_since = datetime.now(tz=timezone.utc) - timedelta(seconds=ETL_CONFIG["lookback_seconds"])
 
@@ -192,7 +192,7 @@ def _build_data_response(
     start: str | None,
     end: str | None,
     limit: int,
-) -> JSONResponse | StreamingResponse:
+):
     filters = {
         "mmsi": mmsi,
         "start": start,
@@ -222,7 +222,7 @@ def _build_data_response(
     return JSONResponse({"filters": filters, "rows": df.to_dict(orient="records")})
 
 
-def _csv_response(df: pd.DataFrame, *, filename: str) -> StreamingResponse:
+def _csv_response(df: pd.DataFrame, *, filename: str):
     buffer = io.StringIO()
     df.to_csv(buffer, index=False)
     return StreamingResponse(
@@ -230,3 +230,4 @@ def _csv_response(df: pd.DataFrame, *, filename: str) -> StreamingResponse:
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+

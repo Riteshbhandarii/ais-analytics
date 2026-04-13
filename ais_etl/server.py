@@ -32,13 +32,13 @@ _last_status: dict[str, Any] = {}
 _status_lock = threading.Lock()
 
 
-def set_last_status(status: dict[str, Any]) -> None:
+def set_last_status(status: dict[str, Any]):
     global _last_status
     with _status_lock:
         _last_status = dict(status)
 
 
-def get_last_status() -> dict[str, Any]:
+def get_last_status():
     with _status_lock:
         return dict(_last_status)
 

@@ -133,6 +133,9 @@ Related notebook:
 
 ## API Endpoints
 
+- `GET /api/data`
+  Query collected AIS data with optional `mmsi`, `start`, and `end` filters. Supports `format=json` and `format=csv` so the collected data can also be downloaded.
+
 - `GET /api/vessels`
   Returns the latest known vessel state and latest prediction per vessel.
 
@@ -228,6 +231,29 @@ At a high level, the ETL loop:
 3. computes recent movement features such as deltas and motion gaps
 4. predicts the next position
 5. stores results in `ais_predictions`
+
+## Querying And Downloading Collected Data
+
+Examples:
+
+Query one vessel for a time interval as JSON:
+
+```text
+/api/data?mmsi=256903000&start=2026-04-13T12:00:00Z&end=2026-04-13T14:00:00Z
+```
+
+Download the same result as CSV:
+
+```text
+/api/data?mmsi=256903000&start=2026-04-13T12:00:00Z&end=2026-04-13T14:00:00Z&format=csv
+```
+
+Returned data includes:
+
+- raw AIS message fields
+- vessel metadata when available
+- prediction outputs when available
+- prediction deltas and algorithm name
 
 ## Documentation And FAIR / Governance Notes
 

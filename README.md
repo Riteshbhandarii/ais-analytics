@@ -396,8 +396,3 @@ The project is in good submission shape, but these are the remaining weaker spot
 - the project documentation under `docs/` still contains older wording that mentions Streamlit, while the final implementation uses FastAPI + Leaflet
 - the dashboard and frontend are intentionally lightweight and modularized for course-project maintainability, not as a large-scale production frontend architecture
 
-## Short Presentation Summary
-
-If you need a concise explanation:
-
-> AIS Analytics is a live data engineering pipeline that collects maritime AIS data from Digitraffic, stores raw messages in PostgreSQL, processes recent vessel movement through an ETL loop, predicts short-horizon trajectories using a constant-velocity algorithm, and serves the results through a FastAPI API and a Leaflet dashboard.

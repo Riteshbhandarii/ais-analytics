@@ -7,6 +7,7 @@ from __future__ import annotations
 import gc
 import logging
 import pickle
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,12 +16,14 @@ import pandas as pd
 import psycopg2
 
 from .config import DB_CONFIG, ETL_CONFIG
+from .model import MODEL_FILE_LOCK, XGB_MODEL_PATH
 from .pipeline import extract, clean, build_features
 
 logger = logging.getLogger(__name__)
 
 MODELS_DIR = Path(__file__).parent.parent / "models"
 MODELS_DIR.mkdir(exist_ok=True)
+TRAINING_LOCK = threading.Lock()
 
 NUMERIC_FEATURES = [
     "latitude", "longitude", "sog", "cog",
@@ -142,10 +145,12 @@ def train(lookback_days: int = ETL_CONFIG["training_lookback_days"]) -> None:
         "train_rows":   len(train_df),
     }
 
-    out_path = MODELS_DIR / "xgboost.pkl"
-    with out_path.open("wb") as f:
-        pickle.dump(artifact, f)
-    logger.info("XGBoost model saved to %s", out_path)
+    tmp_path = XGB_MODEL_PATH.with_suffix(".tmp")
+    with MODEL_FILE_LOCK:
+        with tmp_path.open("wb") as f:
+            pickle.dump(artifact, f)
+        tmp_path.replace(XGB_MODEL_PATH)
+    logger.info("XGBoost model saved to %s", XGB_MODEL_PATH)
     gc.collect()
 
 

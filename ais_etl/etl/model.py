@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 MODELS_DIR = Path(__file__).parent.parent / "models"
 MODELS_DIR.mkdir(exist_ok=True)
 XGB_MODEL_PATH = MODELS_DIR / "xgboost.pkl"
+MODEL_FILE_LOCK = threading.RLock()
 
 class BaseModel(ABC):
     name: str
@@ -104,19 +105,22 @@ class ModelRegistry:
     def _reload_if_updated(self) -> None:
         if self._preferred_model != "xgboost":
             return
+
         if not XGB_MODEL_PATH.exists():
             with self._lock:
                 self._active = self._FALLBACK
             return
+
         mtime = XGB_MODEL_PATH.stat().st_mtime
         if mtime == self._xgb_mtime:
             return
         try:
-            with XGB_MODEL_PATH.open("rb") as f:
-                artifact = pickle.load(f)
+            with MODEL_FILE_LOCK:
+                with XGB_MODEL_PATH.open("rb") as f:
+                    artifact = pickle.load(f)
             model = XGBoostModel(artifact)
             with self._lock:
-                self._active   = model
+                self._active = model
                 self._xgb_mtime = mtime
             logger.info("XGBoost model reloaded from %s", XGB_MODEL_PATH)
         except Exception as exc:

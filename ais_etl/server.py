@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from ais_etl.etl.config import DB_CONFIG, ETL_CONFIG
 from ais_etl.etl.model import ModelRegistry
 from ais_etl.etl.pipeline import ensure_schema, run_once
-from ais_etl.etl.trainer import train as run_train
+from ais_etl.etl.trainer import TRAINING_LOCK, train as run_train
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,6 @@ app = FastAPI(title="AIS ETL Dashboard")
 
 registry     = ModelRegistry()
 _last_status: dict[str, Any] = {}
-_train_lock  = threading.Lock()
 _status_lock = threading.Lock()
 
 
@@ -135,7 +134,7 @@ def trigger_train():
     if not ETL_CONFIG["enable_training"]:
         return JSONResponse({"status": "training disabled"}, status_code=409)
 
-    if not _train_lock.acquire(blocking=False):
+    if not TRAINING_LOCK.acquire(blocking=False):
         return JSONResponse({"status": "training already in progress"}, status_code=409)
 
     def _do_train():
@@ -144,7 +143,7 @@ def trigger_train():
         except Exception as exc:
             logger.error("Training failed: %s", exc, exc_info=True)
         finally:
-            _train_lock.release()
+            TRAINING_LOCK.release()
 
     threading.Thread(target=_do_train, daemon=True).start()
     return JSONResponse({"status": "training started"})
@@ -331,8 +330,9 @@ async function runEtl() {
 }
 
 async function triggerTrain() {
-  document.getElementById('status-bar').textContent = 'Training started…';
-  await fetch('/api/train', { method: 'POST' });
+  const response = await fetch('/api/train', { method: 'POST' });
+  const data = await response.json();
+  document.getElementById('status-bar').textContent = data.status || 'Training request finished';
 }
 
 const animationFrames = {};

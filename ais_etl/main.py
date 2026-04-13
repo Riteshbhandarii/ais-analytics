@@ -24,7 +24,7 @@ import psycopg2
 
 from ais_etl.etl.config import DB_CONFIG, ETL_CONFIG
 from ais_etl.etl.pipeline import run_loop
-from ais_etl.etl.trainer import train as run_train
+from ais_etl.etl.trainer import TRAINING_LOCK, train as run_train
 from ais_etl.server import app, registry, set_last_status
 
 try:
@@ -194,10 +194,15 @@ def _trainer_thread():
     interval = ETL_CONFIG["retrain_interval_hours"] * 3600
     time.sleep(60)        
     while True:
-        try:
-            run_train()
-        except Exception as exc:
-            logger.error("Scheduled training failed: %s", exc, exc_info=True)
+        if TRAINING_LOCK.acquire(blocking=False):
+            try:
+                run_train()
+            except Exception as exc:
+                logger.error("Scheduled training failed: %s", exc, exc_info=True)
+            finally:
+                TRAINING_LOCK.release()
+        else:
+            logger.info("Skipping scheduled training because another training job is running.")
         time.sleep(interval)
 
 def main() -> None:

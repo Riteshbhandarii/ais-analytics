@@ -7,3 +7,4 @@ uvicorn
 paho-mqtt
 certifi
 python-dotenv
+pytest

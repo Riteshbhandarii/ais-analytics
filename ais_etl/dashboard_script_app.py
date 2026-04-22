@@ -200,10 +200,10 @@ async function refresh() {
       const targetLon = vessel.pred_next_longitude != null ? Number(vessel.pred_next_longitude) : lon;
 
       if (!markers[key]) {
-        markers[key] = L.marker([lat, lon], { icon: makeIcon(vessel.sog, vessel.heading) }).addTo(map);
+        markers[key] = L.marker([lat, lon], { icon: makeIcon(vessel.sog, vessel.cog, vessel.heading) }).addTo(map);
       } else {
         markers[key].setLatLng([lat, lon]);
-        markers[key].setIcon(makeIcon(vessel.sog, vessel.heading));
+        markers[key].setIcon(makeIcon(vessel.sog, vessel.cog, vessel.heading));
       }
 
       markers[key]

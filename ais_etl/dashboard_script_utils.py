@@ -140,9 +140,10 @@ function describeFreshness(vessels) {
   };
 }
 
-function makeIcon(sog, heading) {
+function makeIcon(sog, course, heading) {
   const color = speedColor(sog);
-  const rotation = heading != null && heading >= 0 && heading <= 360 ? heading : 0;
+  const direction = course != null && course >= 0 && course <= 360 ? course : heading;
+  const rotation = direction != null && direction >= 0 && direction <= 360 ? direction : 0;
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="34" height="40" viewBox="0 0 34 40">
       <g transform="translate(17,20) rotate(${rotation}) translate(-17,-20)">

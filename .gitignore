@@ -1,11 +1,14 @@
 .env
 __pycache__/
 *.pyc
+.pytest_cache/
+.DS_Store
 ingestor.log
+*.log
 .venv
 datasets/
 .ipynb_checkpoints/
 logs/
 ais_etl/__pycache__/
 ais_etl/etl/__pycache__/
-ais_etl/models/*.pkl
+ais_etl/models/

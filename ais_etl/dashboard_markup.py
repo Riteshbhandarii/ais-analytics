@@ -33,7 +33,6 @@ DASHBOARD_MARKUP = """
         <button class="btn btn-primary" id="etl-button" onclick="runEtl()">Run ETL</button>
         <button class="btn btn-secondary" id="refresh-button" onclick="refresh()">Refresh</button>
         <button class="btn btn-secondary" id="download-button" onclick="downloadCsv()">Download CSV</button>
-        <button class="btn btn-secondary" id="train-button" onclick="triggerTrain()">Retrain</button>
       </div>
     </section>
 

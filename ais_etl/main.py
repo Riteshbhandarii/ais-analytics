@@ -16,6 +16,7 @@ import os
 import threading
 import time
 import uuid
+import webbrowser
 from typing import Any
 
 import certifi
@@ -258,6 +259,27 @@ def _trainer_thread():
             logger.info("Skipping scheduled training because another training job is running.")
         time.sleep(interval)
 
+
+def _env_enabled(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _open_dashboard_when_server_is_ready(host: str, port: int) -> None:
+    if not _env_enabled("ETL_OPEN_BROWSER", True):
+        return
+
+    browser_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+    url = f"http://{browser_host}:{port}/"
+
+    def _open():
+        time.sleep(2)
+        webbrowser.open(url)
+
+    threading.Thread(target=_open, name="browser-open", daemon=True).start()
+
 def main():
     logger.info("Checking database connection...")
     try:
@@ -282,6 +304,7 @@ def main():
     host = os.getenv("HOST", "0.0.0.0")
     port = int(os.getenv("PORT", "8000"))
     logger.info("Web server starting on %s:%d", host, port)
+    _open_dashboard_when_server_is_ready(host, port)
     uvicorn.run(app, host=host, port=port, log_level="warning")
 
 

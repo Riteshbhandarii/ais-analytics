@@ -177,8 +177,8 @@ The dashboard is not built with Streamlit or React. It is a lightweight custom f
 
 Python dependencies are installed from:
 
-- root [requirements.txt](/Users/riteshbhandari/Documents/Dokumentit%20%E2%80%93%20Ritesh%20-%20MacBook%20Pro/GitHub/ais-analytics/requirements.txt)
-- ETL/app [ais_etl/requirements.txt](/Users/riteshbhandari/Documents/Dokumentit%20%E2%80%93%20Ritesh%20-%20MacBook%20Pro/GitHub/ais-analytics/ais_etl/requirements.txt)
+- root [requirements.txt](requirements.txt)
+- ETL/app [ais_etl/requirements.txt](ais_etl/requirements.txt)
 
 Main runtime dependencies:
 
@@ -221,9 +221,52 @@ PORT=8000
 
 ## Deployment / Setup
 
-These steps are sufficient to deploy the project locally for grading or demonstration. The project assumes PostgreSQL is already installed and running.
+These steps are sufficient to deploy the project locally for grading or demonstration. The only external service required is a local PostgreSQL server.
 
-### 1. Create a virtual environment and install dependencies
+### Grader quick start
+
+From a fresh clone, run these commands in the repository root:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
+cp .env.example .env
+```
+
+Edit `.env` so the `AIS_DB_*` values match the local PostgreSQL setup. For the default setup, only this line usually needs changing:
+
+```env
+AIS_DB_PASSWORD=your_postgres_password
+```
+
+Create or reuse the `postgres` database, then initialize the schema:
+
+```bash
+createdb postgres 2>/dev/null || true
+psql -U postgres -d postgres -f sql/schema.sql
+psql -U postgres -d postgres -f ais_etl/migrations/001_add_predictions.sql
+```
+
+Start the project:
+
+```bash
+./scripts/run.sh
+```
+
+The script activates `.venv` if present, checks Python dependencies, runs pytest, starts the ETL/API server, and opens the dashboard at:
+
+```text
+http://127.0.0.1:8000/
+```
+
+If PostgreSQL is not running or the `.env` credentials are wrong, startup stops with a database connection error.
+
+### Step-by-step setup
+
+Use these expanded steps if you want to inspect each part of the setup.
+
+#### 1. Create a virtual environment and install dependencies
 
 ```bash
 python3 -m venv .venv
@@ -231,7 +274,7 @@ source .venv/bin/activate
 python3 -m pip install -r requirements.txt
 ```
 
-### 2. Create or choose a PostgreSQL database
+#### 2. Create or choose a PostgreSQL database
 
 If you use the default local setup from this project, the database and user are both `postgres`.
 
@@ -243,7 +286,7 @@ createdb postgres
 
 If the database already exists, reuse it and set the corresponding environment variables.
 
-### 3. Initialize the database schema
+#### 3. Initialize the database schema
 
 Run the base schema:
 
@@ -257,15 +300,19 @@ If you want to apply the prediction schema migration explicitly for an existing 
 psql -U postgres -d postgres -f ais_etl/migrations/001_add_predictions.sql
 ```
 
-Optional hardening migration:
+The hardening migration is optional for a fresh database because the current base schema already includes the same constraints:
 
 ```bash
 psql -U postgres -d postgres -f sql/migrations/harden_schema.sql
 ```
 
-### 4. Configure environment variables
+#### 4. Configure environment variables
 
 Create a `.env` file in the repository root or export variables manually before starting the application.
+
+```bash
+cp .env.example .env
+```
 
 Minimum required variables for a default local deployment:
 
@@ -276,33 +323,44 @@ ETL_ENABLE_TRAINING=0
 ETL_ENABLE_INGESTOR=1
 ```
 
-### 5. Start the application
+#### 5. Run tests and start the application
 
-The application starts:
+Run the ETL checks directly:
+
+```bash
+python3 -m pytest
+```
+
+Use the clean startup script to run tests first, then start the server and open the dashboard:
+
+```bash
+./scripts/run.sh
+```
+
+The Python module entrypoint also runs pytest first if you start it directly:
+
+```bash
+python3 -m ais_etl
+```
+
+Set `ETL_RUN_TESTS_ON_STARTUP=0` only when you intentionally want to skip startup tests.
+
+After tests pass, the application starts:
 
 - the MQTT ingestor in a background thread
 - the ETL loop in a background thread
 - the FastAPI server in the foreground
 
-## Run The Application
+## Run Modes
 
-### Live mode
+### Live mode with browser
 
 ```bash
 source .venv/bin/activate
-export ETL_ACTIVE_MODEL=constant_velocity
-export ETL_ENABLE_TRAINING=0
-export ETL_ENABLE_INGESTOR=1
-python3 -m ais_etl
+./scripts/run.sh
 ```
 
-Open:
-
-```text
-http://127.0.0.1:8000/
-```
-
-Because the default server host is `0.0.0.0`, the dashboard can also be opened from another device on the same LAN by using:
+Because the default server host is `0.0.0.0`, the dashboard can also be opened from another device on the same LAN:
 
 ```text
 http://<your-local-ip>:8000/
@@ -314,7 +372,7 @@ Use this when you want to inspect the dashboard or API without waiting for live 
 
 ```bash
 source .venv/bin/activate
-ETL_ENABLE_INGESTOR=0 ETL_ENABLE_TRAINING=0 python3 -m ais_etl
+ETL_ENABLE_INGESTOR=0 ETL_ENABLE_TRAINING=0 ./scripts/run.sh
 ```
 
 ### Optional training mode
@@ -323,7 +381,7 @@ The repository also contains an experimental XGBoost training path. This is not 
 
 ```bash
 source .venv/bin/activate
-ETL_ACTIVE_MODEL=xgboost ETL_ENABLE_TRAINING=1 python3 -m ais_etl
+ETL_ACTIVE_MODEL=xgboost ETL_ENABLE_TRAINING=1 ./scripts/run.sh
 ```
 
 ## Deployment Notes
@@ -386,13 +444,12 @@ Based on the implemented system, this project currently covers the main expected
 - `API`: yes
 - `Frontend / visualization`: yes
 - `Documentation`: yes
-- `Version control workflow`: yes, through GitLab branches and merges
+- `Version control workflow`: yes, through GitLab branches and merge requests
 
 ## Remaining Caveats
 
 The project is in good submission shape, but these are the remaining weaker spots:
 
-- there is limited automated test coverage
-- the project documentation under `docs/` still contains older wording that mentions Streamlit, while the final implementation uses FastAPI + Leaflet
+- automated tests cover the ETL path, but not the live MQTT connection or browser dashboard behavior
+- generated documentation under `docs/` may still reflect earlier design iterations, while the final implementation uses FastAPI + Leaflet
 - the dashboard and frontend are intentionally lightweight and modularized for course-project maintainability, not as a large-scale production frontend architecture
-

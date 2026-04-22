@@ -281,20 +281,6 @@ async function runEtl() {
   }
 }
 
-async function triggerTrain() {
-  const button = document.getElementById('train-button');
-  button.disabled = true;
-  try {
-    const response = await fetch('/api/train', { method: 'POST' });
-    const data = await response.json();
-    document.getElementById('status-bar').textContent = data.status || 'Training request finished.';
-  } catch (error) {
-    document.getElementById('status-bar').textContent = `Training error: ${error}`;
-  } finally {
-    button.disabled = false;
-  }
-}
-
 refresh();
 refreshStatus();
 setInterval(refresh, 30000);
